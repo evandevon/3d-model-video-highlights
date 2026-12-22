@@ -1,1 +1,34 @@
-# 3d-model-video-highlights
+# 3D model video highlights
+
+Turn Tinkercad designs into highlight videos in the browser. The shapes fly together, fade into the solid model, then print from the bottom layer to the top. Nothing to install, and models are never uploaded: they are read on your own computer.
+
+**Live site:** https://evandevon.github.io/3d-model-video-highlights/
+
+## Exporting from Tinkercad
+
+1. Open the finished design and export it as **STL**, still grouped.
+2. Duplicate the design, ungroup everything, and export the duplicate as **OBJ**. Don't move or resize anything.
+3. Give both files the same name, such as `Mia-castle.stl` and `Mia-castle.zip`. "Copy of" at the start is ignored.
+
+## Making the videos
+
+1. Drop in all the OBJ zips and STLs together. They pair up by name, and each STL is lined up with its OBJ.
+2. Set the view by dragging, or start from a preset such as Front or Corner. Use shift-drag to move and the slider to zoom.
+3. Choose the timing, colours, frame shape and title. **Shuffle** changes the random build.
+4. Save one video, or **Save all** for an MP4 of each design. Chrome and Edge ask for one folder to save them in.
+
+With **Rotate during video** and **Carry on from video to video** ticked, each video starts at the angle where the last one ended. Join the numbered files in order with hard cuts.
+
+An OBJ on its own also works, but cut-out holes will be missing. An STL on its own skips the build.
+
+## Good to know
+
+- Use an up-to-date Chrome or Edge on a computer to save videos.
+- The print is a preview made for video. Its layers are thicker than a real print's and it doesn't show supports.
+- Name files with first names or nicknames only: the file name becomes the title on the video.
+
+`examples/` has a castle to try, as an OBJ zip and an STL.
+
+## How it works
+
+A single `index.html` with no build step. It uses [three.js](https://threejs.org/), [JSZip](https://stuk.github.io/jszip/), [Clipper](https://www.npmjs.com/package/clipper-lib) and [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) from CDNs, and the browser's own video encoder (WebCodecs). See also [obj-exploder](https://github.com/evandevon/obj-exploder).
