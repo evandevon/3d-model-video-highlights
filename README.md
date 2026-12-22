@@ -15,6 +15,7 @@ Turn Tinkercad designs into highlight videos in the browser. The shapes fly toge
 1. Drop in all the OBJ zips and STLs together. They pair up by name, and each STL is lined up with its OBJ.
 2. Set the view by dragging, or start from a preset such as Front or Corner. Use shift-drag to move and the slider to zoom.
 3. Choose the timing, colours, frame shape and title. **Shuffle** changes the random build.
+   The background can be a colour or your own image, with a **Camera blur** slider for an out-of-focus look.
 4. Save one video, or **Save all** for an MP4 of each design. Chrome and Edge ask for one folder to save them in.
 
 With **Rotate during video** and **Carry on from video to video** ticked, each video starts at the angle where the last one ended. Join the numbered files in order with hard cuts.
@@ -27,8 +28,8 @@ An OBJ on its own also works, but cut-out holes will be missing. An STL on its o
 - The print is a preview made for video. Its layers are thicker than a real print's and it doesn't show supports.
 - Name files with first names or nicknames only: the file name becomes the title on the video.
 
-`examples/` has a castle to try, as an OBJ zip and an STL.
+The page opens with five example designs, which your own files replace. `examples/` has the same five as OBJ zips and STLs, for trying a class-sized drop.
 
 ## How it works
 
-A single `index.html` with no build step. It uses [three.js](https://threejs.org/), [JSZip](https://stuk.github.io/jszip/), [Clipper](https://www.npmjs.com/package/clipper-lib) and [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) from CDNs, and the browser's own video encoder (WebCodecs). See also [obj-exploder](https://github.com/evandevon/obj-exploder).
+`index.html` is the whole tool, with no build step, and `samples.js` holds the example designs. It uses [three.js](https://threejs.org/), [JSZip](https://stuk.github.io/jszip/), [Clipper](https://www.npmjs.com/package/clipper-lib) and [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) from CDNs, and the browser's own video encoder (WebCodecs). See also [obj-exploder](https://github.com/evandevon/obj-exploder).
