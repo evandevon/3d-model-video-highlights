@@ -197,6 +197,14 @@ details ol,details ul{padding-left:22px;margin:8px 0}
 <script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.js"></script>
 <script>
+{ // say what is wrong, rather than showing a blank stage
+  const st=document.getElementById('status'),lost=[['THREE','3D'],['JSZip','zip'],['ClipperLib','slicing'],['Mp4Muxer','video'],['SAMPLES','example designs']].filter(([g])=>!window[g]).map(x=>x[1]);
+  let gl=null;try{const c=document.createElement('canvas');gl=c.getContext('webgl2')||c.getContext('webgl')}catch(e){}
+  if(lost.length)st.textContent='Part of the page did not load ('+lost.join(', ')+'). Check the connection or school filter, then reload.';
+  else if(!gl)st.textContent='This browser has 3D graphics (WebGL) switched off, so the preview can\'t run. Turn on hardware acceleration, or try Chrome or Edge on another computer.';
+}
+</script>
+<script>
 {
 const $=id=>document.getElementById(id),V3=THREE.Vector3,C=ClipperLib;
 const status=$('status'),say=t=>{status.textContent=t};
