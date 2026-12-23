@@ -13,7 +13,7 @@ Turn Tinkercad designs into highlight videos in the browser. Plain shapes fly in
 ## Making the videos
 
 1. Drop in all the OBJ zips and STLs together. They pair up by name, and each STL is lined up with its OBJ.
-2. Set the view by dragging, or start from a preset such as Front or Corner. Use shift-drag to move and the slider to zoom.
+2. Set the view by dragging, or start from a preset such as Front or Corner. **Auto zoom to fit** keeps the whole model in shot and fills the frame as it grows. Untick it to zoom with the slider and move with shift-drag.
 3. Choose the timing, colours, frame shape and title. **Shuffle** changes the random build.
    The background can be a colour or your own image, with a **Camera blur** slider for an out-of-focus look.
 4. Save one video, or **Save all** for an MP4 of each design. Chrome and Edge ask for one folder to save them in.

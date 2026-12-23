@@ -73,11 +73,12 @@ header p{margin:0;color:var(--soft);max-width:70ch}
     </div>
     <div class="views">
       <button data-v="-0.95,1.12">Corner</button><button data-v="-1.5708,1.45">Front</button><button data-v="1.5708,1.45">Back</button><button data-v="3.14159,1.45">Left</button><button data-v="0,1.45">Right</button><button data-v="-1.5708,0.15">Top</button>
+      <label><input type="checkbox" id="auto" checked> Auto zoom to fit</label>
       <label><input type="checkbox" id="rotate"> Rotate during video</label>
       <label id="carryBox"><input type="checkbox" id="carry" checked> Carry on from video to video</label>
       <button id="viewAll">Use this view for all</button>
     </div>
-    <p class="hint">Drag to turn, shift-drag or two fingers to move, slider or pinch to zoom. <span id="viewHint"></span></p>
+    <p class="hint"><span id="dragHint"></span> <span id="viewHint"></span></p>
     <p class="status" id="status" aria-live="polite"></p>
   </section>
 
@@ -369,7 +370,7 @@ const solidEdge=new THREE.LineBasicMaterial({color:0,transparent:true,opacity:.2
 const lineMat=new THREE.MeshStandardMaterial({roughness:.45,metalness:.02});
 const bead=new THREE.CylinderGeometry(.5,.5,1,6).rotateZ(Math.PI/2); // one stretch of filament, lying along x
 const projects=[];let cur=null,busy=false,slicing=false;
-let M=null; // the model on stage
+let ids=0,M=null; // the model on stage
 const free=o=>o.traverse(x=>{if(x.geometry&&x.geometry!==bead)x.geometry.dispose();if(x.isInstancedMesh)x.dispose()});
 const geoOf=t=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(t,3));g.computeVertexNormals();return g};
 
@@ -402,7 +403,7 @@ function makeModel(p){
     const mat=new THREE.MeshStandardMaterial({color:q.col,roughness:.55,metalness:.05,flatShading:true}),emat=new THREE.LineBasicMaterial({color:0,transparent:true,opacity:.28});
     const mesh=new THREE.Mesh(g,mat);mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(g,25),emat));root.add(mesh);
     const r=k=>{const x=Math.sin((i+1)*12.9898+k*78.233)*43758.5453;return x-Math.floor(x)},radial=c.clone().sub(mid);
-    return {mesh,mat,emat,c,q0,raw,lift,radial,flat:new V3(radial.x,radial.y,0),layer:levels.findIndex(l=>Math.abs(l-bb[i].lo[2])<=tol),axis:new V3(r(1)-.5,r(2)-.5,r(3)-.5).normalize(),spin:(.6+r(4))*Math.PI}});
+    return {ends:extremes(g.attributes.position.array),mesh,mat,emat,c,q0,raw,lift,radial,flat:new V3(radial.x,radial.y,0),layer:levels.findIndex(l=>Math.abs(l-bb[i].lo[2])<=tol),axis:new V3(r(1)-.5,r(2)-.5,r(3)-.5).normalize(),spin:(.6+r(4))*Math.PI}});
   parts.slice().sort((x,y)=>x.layer-y.layer||x.c.x-y.c.x||x.c.y-y.c.y).forEach((x,k)=>x.seq=parts.length>1?k/(parts.length-1):0);
   scatter(parts,p.seed||(p.seed=1+Math.floor(Math.random()*1e6)));
   // the bed, the cutting frame and the nozzle
@@ -416,7 +417,8 @@ function makeModel(p){
   const tip=new THREE.Mesh(new THREE.CylinderGeometry(u*.6,u*.12,u,16).rotateX(Math.PI/2),brass);tip.position.z=u*.5;
   const block=new THREE.Mesh(new THREE.BoxGeometry(u*1.7,u*1.7,u*1.3),dark);block.position.z=u*1.65;noz.add(tip,block);root.add(noz);
   scene.add(root);
-  M={root,solid,parts,size,mid,rad:Math.hypot(...S)/2,bed,frame,noz,print:null,top:bounds(solidTri).hi[2],z0};
+  const sb=bounds(solidTri),box=[];for(let i=0;i<8;i++)box.push((i&1?sb.hi:sb.lo)[0],(i&2?sb.hi:sb.lo)[1],(i&4?sb.hi:sb.lo)[2]);
+  M={id:++ids,box,root,solid,parts,size,mid,rad:Math.hypot(...S)/2,bed,frame,noz,print:null,top:bounds(solidTri).hi[2],z0};
   camera.near=size/50;camera.far=size*60;
   paintSolid();
 }
@@ -456,22 +458,73 @@ const before=()=>{let s=0;if(linked())for(const p of projects){if(p===cur)break;
 const spun=s=>$('rotate').checked?+$('speed').value*Math.PI/180*s:0;
 function useView(){if(linked()){if(view!==reel){Object.assign(reel,view);reel.th=view.th-spun(before())}view=reel}else if(cur){if(view===reel)for(const p of projects)p.view={...reel};view=cur.view||(cur.view={...view})}}
 function pose(s,total){ // camera: starts where the person left it, then turns steadily
-  const th=view.th+spun(before()+s),fv=camera.fov*Math.PI/360,fh=Math.atan(Math.tan(fv)*camera.aspect),d=M.rad*1.02/Math.sin(Math.min(fv,fh))/view.zoom;
+  const th=view.th+spun(before()+s);if($('auto').checked)return autoPose(s,th);
+  const fv=camera.fov*Math.PI/360,fh=Math.atan(Math.tan(fv)*camera.aspect),d=M.rad*1.02/Math.sin(Math.min(fv,fh))/view.zoom;
   camera.position.set(M.mid.x+d*Math.sin(view.ph)*Math.cos(th),M.mid.y+d*Math.sin(view.ph)*Math.sin(th),M.mid.z+d*Math.cos(view.ph));camera.lookAt(M.mid);
   camera.translateX(-view.x*M.rad);camera.translateY(-view.y*M.rad)}
-let label='';
-function showAt(s){
-  const {seg,total}=plan();s=Math.min(s,total);let g=seg.filter(x=>x.d>0&&s>=x.a).pop()||seg[4];
-  const k=g.d?clamp((s-g.a)/g.d):1,P=M.print,i=g.i;label=g.long;
-  // shapes
-  const t=i===0?clamp((s-.15)/Math.max(.1,g.d-.55)):1,span=.8,plainStart=$('raw').checked,num=M.parts.length;
-  if(plainStart&&i===0&&num)label='Shape '+Math.min(num,Math.floor(t*num)+1)+' of '+num;
-  for(const p of M.parts){const at=$('style').value==='random'?p.rseq:p.seq,slot=clamp(t*num-Math.round(at*(num-1))), // plain shapes strictly take turns: fly in, then stretch
-      q=ease(plainStart?clamp(slot/.42):clamp((t-at*span)/(1-span))),[o,r]=STYLES[$('style').value](p,1-q,M.size);
+const placedFar=p=>placePart(p,clamp((time-.15)/Math.max(.1,plan().seg[0].d-.55)))<.999;
+function placePart(p,t){ // puts a shape where it belongs at build progress t; returns how far it has flown in
+    const plainStart=$('raw').checked,num=M.parts.length,at=$('style').value==='random'?p.rseq:p.seq,slot=clamp(t*num-Math.round(at*(num-1))), // plain shapes strictly take turns: fly in, then stretch
+      q=ease(plainStart?clamp(slot/.42):clamp((t-at*.8)/(1-.8))),[o,r]=STYLES[$('style').value](p,1-q,M.size);
     p.mesh.position.copy(p.c).add(o);p.mesh.quaternion.copy(p.q0);p.mesh.scale.set(1,1,1);
     if(plainStart&&slot<1){const w=clamp((slot-.46)/.48),pull=(a,b)=>ease(clamp((w-a)/(b-a))),kx=pull(0,.5),ky=pull(.22,.75),kz=pull(.48,1); // length, then width, then height
       p.mesh.scale.set(p.raw.x+(1-p.raw.x)*kx,p.raw.y+(1-p.raw.y)*ky,p.raw.z+(1-p.raw.z)*kz);p.mesh.position.z+=p.lift*(1-kz);p.mesh.quaternion.identity().slerp(p.q0,ease(w))}
     if(r)p.mesh.quaternion.premultiply(r);
+    return q}
+let label='';
+/* ---------- auto zoom ----------
+   Sample what is on screen through the whole video. For each moment, find the closest camera that keeps everything from
+   just before to just after it inside the safe area, then average neighbouring cameras. Any average of cameras that all
+   see a point still sees it, so the movement is smooth and never clips the model. */
+const STEP=.1,REACH=.9,DIRS=[];for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let z=-1;z<2;z++)if(x||y||z)DIRS.push([x,y,z]);
+function extremes(a){const out=new Map();for(const d of DIRS){let b=-1e30,j=0;for(let i=0;i<a.length;i+=3){const v=a[i]*d[0]+a[i+1]*d[1]+a[i+2]*d[2];if(v>b){b=v;j=i}}out.set(a[j]+','+a[j+1]+','+a[j+2],new V3(a[j],a[j+1],a[j+2]))}return [...out.values()]}
+function rings(S){ // the printed outline at about 30 heights
+  const out=[],every=Math.max(1,Math.floor(S.n/30));let i=0,b=[1e9,1e9,-1e9,-1e9];
+  for(let L=0;L<S.n;L++){for(;i<S.layerEnd[L];i++){if(S.type[i]===TYPE.skirt)continue;const q=S.seg,o=i*4;b[0]=Math.min(b[0],q[o],q[o+2]);b[1]=Math.min(b[1],q[o+1],q[o+3]);b[2]=Math.max(b[2],q[o],q[o+2]);b[3]=Math.max(b[3],q[o+1],q[o+3])}
+    if((L+1)%every===0||L===S.n-1){if(b[0]<1e8){const z=S.z0+(L+1)*S.lh;out.push({L,p:[[b[0],b[1],z],[b[2],b[1],z],[b[0],b[3],z],[b[2],b[3],z],...(out.length?[]:[[b[0],b[1],S.z0],[b[2],b[1],S.z0],[b[0],b[3],S.z0],[b[2],b[3],S.z0]])]})}b=[1e9,1e9,-1e9,-1e9]}}
+  return out}
+let shots=null,shotKey='';
+function sampleShots(){ // points to keep in shot, every STEP seconds
+  const {seg,total}=plan(),P=M.print,key=[M.id,P?P.s.n:0,cur&&cur.seed,$('style').value,$('raw').checked,$('noz').checked,...seg.map(x=>x.d)].join();
+  if(key===shotKey)return shots;shotKey=key;shots=[];
+  const ring=P?(P.rings=P.rings||rings(P.s)):null,whole=ring&&ring.length?ring.flatMap(x=>x.p).flat():M.box,v=new V3();
+  let shapes=null;
+  for(let j=0;j*STEP<=total+STEP;j++){const s=Math.min(total,j*STEP),g=seg.filter(x=>x.d>0&&s>=x.a).pop()||seg[4];let o=null;
+    if(g.i===0||(g.i===1&&!shapes)){const t=g.i?1:clamp((s-.15)/Math.max(.1,g.d-.55));o=[];
+      for(const p of M.parts){if(placePart(p,t)<.93)continue;p.mesh.updateMatrix();for(const e of p.ends){v.copy(e).applyMatrix4(p.mesh.matrix);o.push(v.x,v.y,v.z)}}
+      if(g.i)shapes=o}
+    else if(g.i===1)o=shapes;
+    else if(g.i===3&&ring&&ring.length&&s-g.a>1){const L=(s-g.a)/g.d*P.s.n,next=ring.findIndex(x=>x.L>=L),k=next<0?ring.length:next+1;o=ring.slice(0,k).flatMap(x=>x.p).flat();
+      if($('noz').checked&&g.d-(s-g.a)>.3){const z=P.s.z0+Math.min(P.s.n,L+1)*P.s.lh+M.size*.1;for(const q of ring[k-1].p.slice(0,4))o.push(q[0],q[1],z)}}
+    else o=whole;
+    shots.push(new Float64Array(o))}
+  for(let j=shots.length-2;j>=0;j--)if(!shots[j].length)shots[j]=shots[j+1]; // before the first shape lands, wait where it will be
+  return shots}
+const _r=new V3,_u=new V3,_f=new V3;
+function autoPose(s,th){
+  const list=sampleShots();
+  _f.set(-Math.sin(view.ph)*Math.cos(th),-Math.sin(view.ph)*Math.sin(th),-Math.cos(view.ph));_r.crossVectors(_f,Z).normalize();_u.crossVectors(_r,_f);
+  const tv=Math.tan(camera.fov*Math.PI/360),thz=tv*camera.aspect,text=($('showTitle').checked&&cur&&cur.title.trim())||$('showStep').checked;
+  const ax=thz*.88,top=tv*.88,bot=tv*(text?1-2*.175*Math.min(1,camera.aspect):.88),near=M.size*.45/(2*Math.min(tv,thz)); // the title keeps its own strip
+  const j0=Math.floor((s-2*REACH)/STEP),j1=Math.ceil((s+2*REACH)/STEP),H=[];
+  for(let j=j0;j<=j1;j++){const a=list[Math.max(0,Math.min(list.length-1,j))],h=[-1e30,-1e30,-1e30,-1e30,-1e30];
+    for(let i=0;i<a.length;i+=3){const x=a[i]*_r.x+a[i+1]*_r.y+a[i+2]*_r.z,y=a[i]*_u.x+a[i+1]*_u.y+a[i+2]*_u.z,z=a[i]*_f.x+a[i+1]*_f.y+a[i+2]*_f.z;
+      h[0]=Math.max(h[0],x-ax*z);h[1]=Math.max(h[1],-x-ax*z);h[2]=Math.max(h[2],y-top*z);h[3]=Math.max(h[3],-y-bot*z);h[4]=Math.max(h[4],-z)}
+    H.push(h)}
+  const R=Math.round(REACH/STEP);let W=0,X=0,Y=0,D=0;
+  for(let j=j0+R;j<=j1-R;j++){const w=Math.cos(Math.min(1,Math.abs(j*STEP-s)/REACH)*Math.PI)+1;if(w<=0)continue;const h=[-1e30,-1e30,-1e30,-1e30,-1e30];
+    for(let q=j-j0-R;q<=j-j0+R;q++)for(let k=0;k<5;k++)if(H[q][k]>h[k])h[k]=H[q][k];
+    const d=Math.min(-(h[0]+h[1])/(2*ax),-(h[2]+h[3])/(top+bot),-h[4]-near); // how far back the camera must be
+    W+=w;D+=w*d;X+=w*(h[0]-h[1])/2;Y+=w*(h[2]+top*d-h[3]-bot*d)/2}
+  camera.position.set(0,0,0).addScaledVector(_r,X/W).addScaledVector(_u,Y/W).addScaledVector(_f,D/W);
+  camera.lookAt(_f.add(camera.position))}
+function showAt(s){
+  const {seg,total}=plan();s=Math.min(s,total);pose(s,total);let g=seg.filter(x=>x.d>0&&s>=x.a).pop()||seg[4];
+  const k=g.d?clamp((s-g.a)/g.d):1,P=M.print,i=g.i;label=g.long;
+  // shapes
+  const t=i===0?clamp((s-.15)/Math.max(.1,g.d-.55)):1,span=.8,plainStart=$('raw').checked,num=M.parts.length;
+  if(plainStart&&i===0&&num)label='Shape '+Math.min(num,Math.floor(t*num)+1)+' of '+num;
+  for(const p of M.parts){const q=placePart(p,t);
     const a=i===0?clamp(q*5):i===1?1-ease(k):0;p.mesh.visible=a>.004;p.mat.transparent=a<1;p.mat.opacity=a;p.emat.opacity=.28*a}
   // solid model, under the fading shapes
   const melt=P&&i===3?1-clamp(k*g.d/.8):1;solidMat.transparent=melt<1;solidMat.opacity=melt;solidMat.depthWrite=melt===1;solidEdge.opacity=.25*melt;
@@ -485,7 +538,7 @@ function showAt(s){
     else if(i===4)n=N;
     mesh.count=n;mesh.visible=n>0}
   else if(i>1)label=slicing?'Slicing…':g.long;
-  M.bed.visible=$('bed').checked;pose(s,total);
+  M.bed.visible=$('bed').checked;
 }
 function overlay(c,W,H){c.clearRect(0,0,W,H);const u=Math.min(W,H)/1080,x=54*u,t=$('showTitle').checked&&cur?cur.title.trim():'',st=$('showStep').checked?label:'';
   if(!t&&!st)return;const g=c.createLinearGradient(0,H-230*u,0,H);g.addColorStop(0,'rgba(12,18,22,0)');g.addColorStop(1,'rgba(12,18,22,.72)');c.fillStyle=g;c.fillRect(0,H-230*u,W,230*u);
@@ -517,13 +570,14 @@ $('scrub').oninput=e=>{play(false);time=e.target.value/1000*plan().total;dirty=t
   cv.oncontextmenu=e=>e.preventDefault();
   cv.onkeydown=e=>{const d={ArrowLeft:[-.1,0],ArrowRight:[.1,0],ArrowUp:[0,-.08],ArrowDown:[0,.08]}[e.key];if(d&&!busy){e.preventDefault();orbit(...d)}}}
 function orbit(a,b){view.th+=a;view.ph=Math.min(1.55,Math.max(.15,view.ph+b));dirty=true;keep()}
-function pan(dx,dy){const u=2*camera.position.distanceTo(M.mid)*Math.tan(camera.fov*Math.PI/360)/stage.clientHeight/M.rad;view.x=Math.max(-2,Math.min(2,view.x+dx*u));view.y=Math.max(-2,Math.min(2,view.y-dy*u));dirty=true;keep()}
-function zoomTo(z){view.zoom=Math.min(4,Math.max(.4,z));labels();dirty=true;keep()}
+function pan(dx,dy){if($('auto').checked)return;const u=2*camera.position.distanceTo(M.mid)*Math.tan(camera.fov*Math.PI/360)/stage.clientHeight/M.rad;view.x=Math.max(-2,Math.min(2,view.x+dx*u));view.y=Math.max(-2,Math.min(2,view.y-dy*u));dirty=true;keep()}
+function zoomTo(z){if($('auto').checked)return;view.zoom=Math.min(4,Math.max(.4,z));labels();dirty=true;keep()}
 
 /* ---------- settings ---------- */
-const SET=['raw','per','cap','dBuild','dFade','dSlice','dPrint','dHold','style','printCol','detail','speed','rotate','carry','res','quality','fil','bgMode','bgc','blur','bed','noz','showTitle','showStep'];
+const SET=['auto','raw','per','cap','dBuild','dFade','dSlice','dPrint','dHold','style','printCol','detail','speed','rotate','carry','res','quality','fil','bgMode','bgc','blur','bed','noz','showTitle','showStep'];
 const val=e=>e.type==='checkbox'?e.checked:e.value;
 function labels(){for(const id of SET){const e=$(id),o=e.type==='range'&&e.nextElementSibling;if(o)o.textContent=id==='speed'?e.value+'°/s':id==='blur'?e.value+'%':e.value+' s'}
+  $('zoom').disabled=busy||$('auto').checked;$('dragHint').textContent=$('auto').checked?'Drag to turn. The camera zooms by itself to keep the whole model in shot.':'Drag to turn, shift-drag or two fingers to move, slider or pinch to zoom.';
   $('zoom').value=view.zoom;$('zoom').nextElementSibling.textContent=view.zoom.toFixed(2)+'×';$('speed').disabled=busy||!$('rotate').checked;$('carryBox').hidden=!$('rotate').checked||projects.length<2;$('viewAll').hidden=projects.length<2||linked();$('viewHint').textContent=linked()?'All designs share one view, and each video starts at the angle where the last one ended.':'Each design keeps its own view.';$('shuffle').hidden=$('style').value!=='random';
   const raw=$('raw').checked;$('perRow').hidden=$('capRow').hidden=$('rawHint').hidden=!raw;$('buildRow').hidden=raw;
   if(raw){const n=cur?cur.parts.length:0,w=n*$('per').value,d=buildTime(n);$('rawHint').textContent=n?n+' shapes, '+d.toFixed(1)+' s build'+(w>d+.01?'. Sped up to '+(d/n).toFixed(2)+' s each to fit the longest build.':'.'):'No separate shapes in this design.'}
@@ -694,7 +748,11 @@ if(!projects.length)say('Add OBJ and STL files to start.');else open(projects[0]
 document.fonts&&document.fonts.ready.then(()=>{dirty=true});
 requestAnimationFrame(loop);
 // for checking the page from a script
-window.highlightMaker={seek:s=>{play(false);time=s;draw()},plan,get cur(){return cur},get angle(){return Math.atan2(camera.position.y-M.mid.y,camera.position.x-M.mid.x)*180/Math.PI},get busy(){return busy||slicing},addFiles,halt:()=>play(false)};
+window.highlightMaker={extent(){ // how much of the frame the visible model covers, for testing
+  const b=[9,9,-9,-9],v=new V3();camera.updateMatrixWorld();const {seg}=plan(),i=seg.filter(x=>x.d>0&&time>=x.a).pop().i,pts=[];
+  if(i<2)for(const p of M.parts){if(!p.mesh.visible)continue;p.mesh.updateMatrixWorld();if(p.mat.opacity<1&&i===0||placedFar(p))continue;const a=p.mesh.geometry.attributes.position;for(let j=0;j<a.count;j++)pts.push(new V3().fromBufferAttribute(a,j).applyMatrix4(p.mesh.matrixWorld))}
+  else{const S=M.print.s,n=M.print.mesh.count;for(let j=0;j<n;j+=3)if(S.type[j]!==4){const L=S.layerEnd.findIndex(e=>e>j);pts.push(new V3(S.seg[j*4],S.seg[j*4+1],S.z0+(L+1)*S.lh))}}
+  for(const q of pts){v.copy(q).project(camera);b[0]=Math.min(b[0],v.x);b[1]=Math.min(b[1],v.y);b[2]=Math.max(b[2],v.x);b[3]=Math.max(b[3],v.y)}return pts.length?b.map(x=>+x.toFixed(3)):null},seek:s=>{play(false);time=s;draw()},plan,get cur(){return cur},get angle(){return Math.atan2(camera.position.y-M.mid.y,camera.position.x-M.mid.x)*180/Math.PI},get busy(){return busy||slicing},addFiles,halt:()=>play(false)};
 }
 </script>
 </body>
