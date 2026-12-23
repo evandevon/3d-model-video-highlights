@@ -13,7 +13,7 @@ Turn Tinkercad designs into highlight videos in the browser. Plain shapes fly in
 ## Making the videos
 
 1. Drop in all the OBJ zips and STLs together. They pair up by name, and each STL is lined up with its OBJ.
-2. Set the view by dragging, or start from a preset such as Front or Corner. **Auto zoom to fit** keeps the whole model in shot and fills the frame as it grows. Untick it to zoom with the slider and move with shift-drag.
+2. Set the view by dragging, or start from a preset such as Front or Corner. **Auto zoom to fit** pulls the camera back once, slowly, during the build, then holds the whole model in shot. The **Auto zoom** slider sets how much it moves. Untick it to zoom with the slider and move with shift-drag.
 3. Choose the timing, colours, frame shape and title. **Shuffle** changes the random build.
    The background can be a colour or your own image, with a **Camera blur** slider for an out-of-focus look.
 4. Save one video, or **Save all** for an MP4 of each design. Chrome and Edge ask for one folder to save them in.
@@ -27,6 +27,16 @@ An OBJ on its own also works, but cut-out holes will be missing. An STL on its o
 With **Start as basic shapes, then stretch** ticked, every shape arrives as its plain version (cube, ball, cylinder, pyramid and so on), all the same size. It stretches along its length, width and height, turns into place, and then the next shape comes in. **Each shape** sets the pace, and **Longest build** speeds up designs with lots of shapes. Untick it for overlapping, full-size arrivals.
 
 The plain shapes are worked out from the finished ones, so shapes still grouped in the OBJ arrive as one squashed or stretched piece.
+
+## Showing it live
+
+To leave it running, for example while parents arrive:
+
+1. Tick **Play on to the next design** and **Loop**.
+2. Press **Fill the window**. The controls hide after a few seconds and come back when the mouse moves. **Full screen** hides the browser too.
+3. Press Esc or **Exit** to go back.
+
+Designs fade from one to the next, and the page asks the computer to stay awake while it plays.
 
 ## Good to know
 

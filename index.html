@@ -46,6 +46,14 @@ header p{margin:0;color:var(--soft);max-width:70ch}
 .track{flex:1;position:relative;padding-top:22px}
 .segs{position:absolute;inset:0 0 auto;display:flex;font-size:13px;color:var(--soft);height:22px}
 .segs span{overflow:hidden;white-space:nowrap;text-overflow:clip;border-left:2px solid var(--line);padding-left:5px}
+.show{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-top:8px}
+.stage canvas{transition:opacity .35s}.stage.swap canvas{opacity:0}
+#player.full{position:fixed;inset:0;z-index:50;background:var(--bg)}
+.full .stagebox{position:absolute;inset:0;border:0;border-radius:0}
+.full .stage{width:100%!important;height:100%;aspect-ratio:auto!important;max-height:none}
+.full :is(.views,.hint,.status){display:none}
+.full .ctrls{position:absolute;inset:0 0 auto;padding:10px 16px 12px;background:color-mix(in srgb,var(--bg) 88%,transparent);transition:opacity .3s}
+.full.idle{cursor:none}.full.idle #cv{cursor:none}.full.idle .ctrls{opacity:0;pointer-events:none}
 .views{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}.views button{padding:0 13px}.views label{margin:0 6px}
 .hint{margin:8px 0 0;font-size:14px;color:var(--soft)}
 .status{min-height:1.55em;margin:6px 0 0;color:var(--soft);font-size:15px}
@@ -57,7 +65,7 @@ header p{margin:0;color:var(--soft);max-width:70ch}
 </header>
 <main>
 <div class="wrap">
-  <section>
+  <section id="player">
     <div class="stagebox" id="box">
       <div class="stage" id="stage">
         <canvas id="cv" tabindex="0" aria-label="3D preview. Drag or use the arrow keys to turn the model."></canvas>
@@ -65,11 +73,18 @@ header p{margin:0;color:var(--soft);max-width:70ch}
       </div>
       <div class="drop">Drop OBJ zips, STLs or a background image here</div>
     </div>
+    <div class="ctrls" id="ctrls">
     <div class="bar">
       <button id="play">Play</button>
       <div class="track"><div class="segs" id="segs" aria-hidden="true"></div>
         <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Position in the video"></div>
       <output id="clock">0.0 s</output>
+    </div>
+    <div class="show">
+      <label><input type="checkbox" id="next"> Play on to the next design</label>
+      <label><input type="checkbox" id="loop"> Loop</label>
+      <button id="fill">Fill the window</button><button id="fs" hidden>Full screen</button>
+    </div>
     </div>
     <div class="views">
       <button data-v="-0.95,1.12">Corner</button><button data-v="-1.5708,1.45">Front</button><button data-v="1.5708,1.45">Back</button><button data-v="3.14159,1.45">Left</button><button data-v="0,1.45">Right</button><button data-v="-1.5708,0.15">Top</button>
@@ -148,7 +163,8 @@ header p{margin:0;color:var(--soft);max-width:70ch}
     <label class="row">Print colours <select id="printCol"><option value="cura">By line type, like Cura</option><option value="fil">Filament colour</option></select></label>
     <label class="row">Print detail <select id="detail"><option value="70">Chunky layers</option><option value="130" selected>Medium layers</option><option value="220">Fine layers</option></select></label>
     <label class="row">Rotation speed <input type="range" id="speed" min="-30" max="30" step="1" value="6"><output></output></label>
-    <label class="row">Zoom <input type="range" id="zoom" min="0.4" max="4" step="0.05" value="1"><output></output></label>
+    <label class="row" id="pullRow">Auto zoom <input type="range" id="pull" min="0" max="100" step="5" value="60"><output></output></label>
+    <label class="row" id="zoomRow">Zoom <input type="range" id="zoom" min="0.4" max="4" step="0.05" value="1"><output></output></label>
     </div>
     <p class="key"><span><i style="background:#e0342b"></i>Outer wall</span><span><i style="background:#2fae4a"></i>Inner wall</span><span><i style="background:#f2c91d"></i>Top and bottom</span><span><i style="background:#f08a24"></i>Infill</span></p>
   </section>
@@ -276,10 +292,10 @@ async function lineUp(stl,obj){
   let s=1;const ra=[...A.dim].sort((a,b)=>a-b)[2]/size;if(ra<.5||ra>2)s=1/ra; // different units (inches, cm)
   for(let r=0;r<24;r++){const m=ROTS[r],R=turnPts(sv,m,s),mid=turnPts(new Float32Array(A.mid),m,s),lowC=bounds(turnPts(new Float32Array([...A.lo,...A.hi]),m,s));
     if(lowC.dim.some((d,k)=>d>B.dim[k]*1.04+tol))continue; // the solid can't be bigger than its shapes
-    const votes=new Map(),bin=size/800;let top=0,key=null;
-    for(let i=0;i<R.length;i+=3)for(let j=0;j<ov.length;j+=3){
+    const votes=new Map(),bin=size/800;let top=0,key=null,tick=performance.now();
+    for(let i=0;i<R.length;i+=3){if(performance.now()-tick>8){await yieldTask();tick=performance.now()}for(let j=0;j<ov.length;j+=3){
       const k=Math.round((ov[j]-R[i])/bin)*4194304+Math.round((ov[j+1]-R[i+1])/bin)*2048+Math.round((ov[j+2]-R[i+2])/bin);
-      const n=(votes.get(k)||0)+1;votes.set(k,n);if(n>top){top=n;key=[ov[j]-R[i],ov[j+1]-R[i+1],ov[j+2]-R[i+2]]}}
+      const n=(votes.get(k)||0)+1;votes.set(k,n);if(n>top){top=n;key=[ov[j]-R[i],ov[j+1]-R[i+1],ov[j+2]-R[i+2]]}}}
     if(r===0&&s===1)cands.push({m,t:[0,0,0],top:1e9});
     if(key)cands.push({m,t:key,top});
     cands.push({m,t:B.mid.map((v,k)=>v-mid[k]),top:0},{m,t:B.lo.map((v,k)=>v-lowC.lo[k]),top:0});
@@ -332,13 +348,13 @@ function hatch(region,gap,ang){ // parallel lines clipped to the region
   const L=[],g=gap*K;let f=false;
   for(let v=Math.ceil(v0/g)*g;v<v1;v+=g){const a={X:Math.round(u0*c-v*s),Y:Math.round(u0*s+v*c)},b={X:Math.round(u1*c-v*s),Y:Math.round(u1*s+v*c)};L.push(f?[b,a]:[a,b]);f=!f}
   return L.length?clip(ctIntersection,L,region,true):[]}
-async function slice(tri,want,progress,alive){
+async function slice(tri,want,progress,alive,ms=30){
   const b=bounds(tri),H=b.dim[2],size=Math.max(...b.dim),h=Math.max(H/want,Math.min(.2,H)),n=Math.max(1,Math.round(H/h)),lh=H/n;
   const w=Math.max(lh*1.9,size/260),byLayer=Array.from({length:n},()=>[]);
   for(let i=0;i<tri.length;i+=9){const lo=Math.min(tri[i+2],tri[i+5],tri[i+8])-b.lo[2],hi=Math.max(tri[i+2],tri[i+5],tri[i+8])-b.lo[2];
     for(let k=Math.max(0,Math.floor(lo/lh-.5));k<=Math.min(n-1,Math.ceil(hi/lh-.5));k++)byLayer[k].push(i)}
   const R=[];let tick=performance.now();
-  const rest=async f=>{if(performance.now()-tick>30){progress(f);await yieldTask();tick=performance.now()}return alive()};
+  const rest=async f=>{if(performance.now()-tick>ms){progress(f);await yieldTask();tick=performance.now()}return alive()};
   for(let k=0;k<n;k++){R.push(outlines(tri,byLayer[k],b.lo[2]+(k+.5)*lh+1.37e-4));if(!await rest(k/n*.5))return null}
   const seg=[],type=[],layerEnd=[];
   const line=(a,q,t)=>{const x=a.X/K,y=a.Y/K,X=q.X/K,Y=q.Y/K;if(Math.hypot(X-x,Y-y)>w*.05){seg.push(x,y,X,Y);type.push(t)}};
@@ -417,8 +433,7 @@ function makeModel(p){
   const tip=new THREE.Mesh(new THREE.CylinderGeometry(u*.6,u*.12,u,16).rotateX(Math.PI/2),brass);tip.position.z=u*.5;
   const block=new THREE.Mesh(new THREE.BoxGeometry(u*1.7,u*1.7,u*1.3),dark);block.position.z=u*1.65;noz.add(tip,block);root.add(noz);
   scene.add(root);
-  const sb=bounds(solidTri),box=[];for(let i=0;i<8;i++)box.push((i&1?sb.hi:sb.lo)[0],(i&2?sb.hi:sb.lo)[1],(i&4?sb.hi:sb.lo)[2]);
-  M={id:++ids,box,root,solid,parts,size,mid,rad:Math.hypot(...S)/2,bed,frame,noz,print:null,top:bounds(solidTri).hi[2],z0};
+  M={id:++ids,ends:extremes(solidTri),root,solid,parts,size,mid,rad:Math.hypot(...S)/2,bed,frame,noz,print:null,top:bounds(solidTri).hi[2],z0};
   camera.near=size/50;camera.far=size*60;
   paintSolid();
 }
@@ -473,50 +488,45 @@ function placePart(p,t){ // puts a shape where it belongs at build progress t; r
     return q}
 let label='';
 /* ---------- auto zoom ----------
-   Sample what is on screen through the whole video. For each moment, find the closest camera that keeps everything from
-   just before to just after it inside the safe area, then average neighbouring cameras. Any average of cameras that all
-   see a point still sees it, so the movement is smooth and never clips the model. */
-const STEP=.1,REACH=.9,DIRS=[];for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let z=-1;z<2;z++)if(x||y||z)DIRS.push([x,y,z]);
+   One calm move: the camera starts nearer the first shape and glides back, in a straight line and at a gentle pace, to a spot
+   that sees everything. Then it stays there. It only ever goes as slowly as it can while keeping every landed shape in shot. */
+const STEP=.1,DIRS=[];for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let z=-1;z<2;z++)if(x||y||z)DIRS.push([x,y,z]);
 function extremes(a){const out=new Map();for(const d of DIRS){let b=-1e30,j=0;for(let i=0;i<a.length;i+=3){const v=a[i]*d[0]+a[i+1]*d[1]+a[i+2]*d[2];if(v>b){b=v;j=i}}out.set(a[j]+','+a[j+1]+','+a[j+2],new V3(a[j],a[j+1],a[j+2]))}return [...out.values()]}
-function rings(S){ // the printed outline at about 30 heights
-  const out=[],every=Math.max(1,Math.floor(S.n/30));let i=0,b=[1e9,1e9,-1e9,-1e9];
-  for(let L=0;L<S.n;L++){for(;i<S.layerEnd[L];i++){if(S.type[i]===TYPE.skirt)continue;const q=S.seg,o=i*4;b[0]=Math.min(b[0],q[o],q[o+2]);b[1]=Math.min(b[1],q[o+1],q[o+3]);b[2]=Math.max(b[2],q[o],q[o+2]);b[3]=Math.max(b[3],q[o+1],q[o+3])}
-    if((L+1)%every===0||L===S.n-1){if(b[0]<1e8){const z=S.z0+(L+1)*S.lh;out.push({L,p:[[b[0],b[1],z],[b[2],b[1],z],[b[0],b[3],z],[b[2],b[3],z],...(out.length?[]:[[b[0],b[1],S.z0],[b[2],b[1],S.z0],[b[0],b[3],S.z0],[b[2],b[3],S.z0]])]})}b=[1e9,1e9,-1e9,-1e9]}}
-  return out}
 let shots=null,shotKey='';
-function sampleShots(){ // points to keep in shot, every STEP seconds
-  const {seg,total}=plan(),P=M.print,key=[M.id,P?P.s.n:0,cur&&cur.seed,$('style').value,$('raw').checked,$('noz').checked,...seg.map(x=>x.d)].join();
-  if(key===shotKey)return shots;shotKey=key;shots=[];
-  const ring=P?(P.rings=P.rings||rings(P.s)):null,whole=ring&&ring.length?ring.flatMap(x=>x.p).flat():M.box,v=new V3();
-  let shapes=null;
-  for(let j=0;j*STEP<=total+STEP;j++){const s=Math.min(total,j*STEP),g=seg.filter(x=>x.d>0&&s>=x.a).pop()||seg[4];let o=null;
-    if(g.i===0||(g.i===1&&!shapes)){const t=g.i?1:clamp((s-.15)/Math.max(.1,g.d-.55));o=[];
-      for(const p of M.parts){if(placePart(p,t)<.93)continue;p.mesh.updateMatrix();for(const e of p.ends){v.copy(e).applyMatrix4(p.mesh.matrix);o.push(v.x,v.y,v.z)}}
-      if(g.i)shapes=o}
-    else if(g.i===1)o=shapes;
-    else if(g.i===3&&ring&&ring.length&&s-g.a>1){const L=(s-g.a)/g.d*P.s.n,next=ring.findIndex(x=>x.L>=L),k=next<0?ring.length:next+1;o=ring.slice(0,k).flatMap(x=>x.p).flat();
-      if($('noz').checked&&g.d-(s-g.a)>.3){const z=P.s.z0+Math.min(P.s.n,L+1)*P.s.lh+M.size*.1;for(const q of ring[k-1].p.slice(0,4))o.push(q[0],q[1],z)}}
-    else o=whole;
-    shots.push(new Float64Array(o))}
-  for(let j=shots.length-2;j>=0;j--)if(!shots[j].length)shots[j]=shots[j+1]; // before the first shape lands, wait where it will be
-  return shots}
-const _r=new V3,_u=new V3,_f=new V3;
+function sampleShots(){ // the points each moment of the build adds to the picture
+  const d=plan().seg[0].d,key=[M.id,cur&&cur.seed,$('style').value,$('raw').checked,d].join();
+  if(key===shotKey)return shots;shotKey=key;
+  const steps=[],all=M.ends.flatMap(v=>[v.x,v.y,v.z]),done=new Set(),v=new V3();
+  if(d)for(let j=0;j<=Math.ceil(d/STEP);j++){const t=clamp((j*STEP-.15)/Math.max(.1,d-.55)),o=[];
+    for(const p of M.parts){if(done.has(p)||placePart(p,t)<.93)continue;p.mesh.updateMatrix();for(const e of p.ends){v.copy(e).applyMatrix4(p.mesh.matrix);o.push(v.x,v.y,v.z)}
+      if(p.mesh.position.distanceTo(p.c)<M.size*1e-6&&p.mesh.scale.distanceTo(ONE)<1e-9)done.add(p)}
+    steps.push(o);for(const x of o)all.push(x)}
+  const f=steps.find(o=>o.length),start=new V3();if(f){const b=bounds(f);start.set(...b.mid)}
+  return shots={steps,all,start,d}}
+const ONE=new V3(1,1,1),_r=new V3,_u=new V3,_f=new V3;
 function autoPose(s,th){
-  const list=sampleShots();
+  const {steps,all,start,d}=sampleShots(),spin=$('rotate').checked&&+$('speed').value!==0;
   _f.set(-Math.sin(view.ph)*Math.cos(th),-Math.sin(view.ph)*Math.sin(th),-Math.cos(view.ph));_r.crossVectors(_f,Z).normalize();_u.crossVectors(_r,_f);
   const tv=Math.tan(camera.fov*Math.PI/360),thz=tv*camera.aspect,text=($('showTitle').checked&&cur&&cur.title.trim())||$('showStep').checked;
-  const ax=thz*.88,top=tv*.88,bot=tv*(text?1-2*.175*Math.min(1,camera.aspect):.88),near=M.size*.45/(2*Math.min(tv,thz)); // the title keeps its own strip
-  const j0=Math.floor((s-2*REACH)/STEP),j1=Math.ceil((s+2*REACH)/STEP),H=[];
-  for(let j=j0;j<=j1;j++){const a=list[Math.max(0,Math.min(list.length-1,j))],h=[-1e30,-1e30,-1e30,-1e30,-1e30];
-    for(let i=0;i<a.length;i+=3){const x=a[i]*_r.x+a[i+1]*_r.y+a[i+2]*_r.z,y=a[i]*_u.x+a[i+1]*_u.y+a[i+2]*_u.z,z=a[i]*_f.x+a[i+1]*_f.y+a[i+2]*_f.z;
-      h[0]=Math.max(h[0],x-ax*z);h[1]=Math.max(h[1],-x-ax*z);h[2]=Math.max(h[2],y-top*z);h[3]=Math.max(h[3],-y-bot*z);h[4]=Math.max(h[4],-z)}
-    H.push(h)}
-  const R=Math.round(REACH/STEP);let W=0,X=0,Y=0,D=0;
-  for(let j=j0+R;j<=j1-R;j++){const w=Math.cos(Math.min(1,Math.abs(j*STEP-s)/REACH)*Math.PI)+1;if(w<=0)continue;const h=[-1e30,-1e30,-1e30,-1e30,-1e30];
-    for(let q=j-j0-R;q<=j-j0+R;q++)for(let k=0;k<5;k++)if(H[q][k]>h[k])h[k]=H[q][k];
-    const d=Math.min(-(h[0]+h[1])/(2*ax),-(h[2]+h[3])/(top+bot),-h[4]-near); // how far back the camera must be
-    W+=w;D+=w*d;X+=w*(h[0]-h[1])/2;Y+=w*(h[2]+top*d-h[3]-bot*d)/2}
-  camera.position.set(0,0,0).addScaledVector(_r,X/W).addScaledVector(_u,Y/W).addScaledVector(_f,D/W);
+  const ax=thz*.9,top=tv*.9,bot=tv*(text?1-2*.175*Math.min(1,camera.aspect):.9); // the title keeps its own strip
+  const none=()=>[-1e30,-1e30,-1e30,-1e30],see=(h,X,Y,Q)=>{const x=X*_r.x+Y*_r.y+Q*_r.z,y=X*_u.x+Y*_u.y+Q*_u.z,z=X*_f.x+Y*_f.y+Q*_f.z;
+    h[0]=Math.max(h[0],x-ax*z);h[1]=Math.max(h[1],-x-ax*z);h[2]=Math.max(h[2],y-top*z);h[3]=Math.max(h[3],-y-bot*z)};
+  // the far camera: sees everything. When rotating, it allows for every angle, so the size doesn't pulse as the model turns
+  const H=none(),cx=M.mid.x,cy=M.mid.y;
+  const seeAll=(h,a)=>{for(let i=0;i<a.length;i+=3)if(spin){const R=Math.hypot(a[i]-cx,a[i+1]-cy);for(let k=0;k<16;k++)see(h,cx+R*Math.cos(th+k*Math.PI/8),cy+R*Math.sin(th+k*Math.PI/8),a[i+2])}else see(h,a[i],a[i+1],a[i+2])};
+  seeAll(H,all);
+  const z1=Math.min(-(H[0]+H[1])/(2*ax),-(H[2]+H[3])/(top+bot)),x1=(H[0]-H[1])/2,y1=(H[2]+top*z1-H[3]-bot*z1)/2;
+  let x=x1,y=y1,z=z1;
+  if(d&&s<d&&steps.length){ // the near camera, looking at the first shape (or, when rotating, at the model's centre line, so it doesn't swing)
+    const near=M.size*.7/(2*Math.min(tv,thz)),from=spin?new V3(cx,cy,start.z):start,z0=Math.max(z1,from.dot(_f)-near),x0=from.dot(_r),y0=from.dot(_u)+(top-bot)/2*(from.dot(_f)-z0);
+    const lim=(X,Y,Q)=>[X-ax*Q,-X-ax*Q,Y-top*Q,-Y-bot*Q],L0=lim(x0,y0,z0),L1=lim(x1,y1,z1),h=none();
+    // how far along the line the camera has to be by each moment
+    const need=steps.map(o=>{seeAll(h,o);let b=0;for(let k=0;k<4;k++){const g=L1[k]-L0[k];if(g>1e-9)b=Math.max(b,(h[k]-L0[k])/g)}return Math.min(1,b)});
+    const soft=Math.min(2,d*.15),rate=STEP/(d*.8),lead=Math.ceil(soft/STEP),n=need.length,go=[];
+    let b=1;for(let j=n+lead;j>=-lead;j--){b=Math.max(b-rate,need[Math.max(0,Math.min(n-1,j+lead))]);go[j+lead]=b} // set off early enough to go slowly
+    let W=0,B=0;for(let j=Math.floor((s-soft)/STEP);j<=Math.ceil((s+soft)/STEP);j++){const w=1+Math.cos(Math.min(1,Math.abs(j*STEP-s)/soft)*Math.PI);W+=w;B+=w*(go[Math.max(0,Math.min(go.length-1,j+lead))])}
+    const k=1-(1-B/W)*$('pull').value/100;x=x0+(x1-x0)*k;y=y0+(y1-y0)*k;z=z0+(z1-z0)*k}
+  camera.position.set(0,0,0).addScaledVector(_r,x).addScaledVector(_u,y).addScaledVector(_f,z);
   camera.lookAt(_f.add(camera.position))}
 function showAt(s){
   const {seg,total}=plan();s=Math.min(s,total);pose(s,total);let g=seg.filter(x=>x.d>0&&s>=x.a).pop()||seg[4];
@@ -547,18 +557,49 @@ function overlay(c,W,H){c.clearRect(0,0,W,H);const u=Math.min(W,H)/1080,x=54*u,t
   if(t){let z=68*u;c.font='800 '+z+'px Archivo,system-ui,sans-serif';const w=c.measureText(t).width;if(w>W-2*x){z*=(W-2*x)/w;c.font='800 '+z+'px Archivo,system-ui,sans-serif'}c.fillText(t,x,y)}}
 
 /* ---------- preview ---------- */
-let time=0,playing=false,last=0,dirty=true,token=0;
-function layout(){const [w,h]=$('res').value.split('x').map(Number);stage.style.aspectRatio=w+'/'+h;stage.style.width=`min(100%,calc(68vh*${w/h}))`;fit()}
+let moving=false,warming=false,time=0,playing=false,last=0,dirty=true,token=0;
+const isFull=()=>$('player').classList.contains('full');
+function layout(){if(isFull()){fit();return}const [w,h]=$('res').value.split('x').map(Number);stage.style.aspectRatio=w+'/'+h;stage.style.width=`min(100%,calc(68vh*${w/h}))`;fit()}
 function fit(){if(busy)return;const w=stage.clientWidth,h=stage.clientHeight,r=Math.min(devicePixelRatio||1,2);if(!w||!h)return;
   renderer.setPixelRatio(r);renderer.setSize(w,h,false);ov.width=w*r;ov.height=h*r;camera.aspect=w/h;camera.updateProjectionMatrix();bg();dirty=true}
 function draw(){if(!M)return;showAt(time);renderer.render(scene,camera);overlay(octx,ov.width,ov.height);
   const {seg,total}=plan();$('scrub').value=Math.round(time/total*1000);$('clock').textContent=time.toFixed(1)+' s'}
 function loop(t){if(!busy&&M){const {total}=plan();
-    if(playing){time+=Math.min(.1,(t-last)/1000);if(time>=total){time=total;play(false)}dirty=true}
+    if(playing&&!moving){time+=Math.min(.1,(t-last)/1000);if(time>=total){time=total;ended()}dirty=true}
     if(dirty){dirty=false;draw()}}
   last=t;requestAnimationFrame(loop)}
-function play(on){playing=on;$('play').textContent=on?'Pause':'Play'}
-$('play').onclick=()=>{if(!playing&&time>=plan().total-.05)time=0;play(!playing)};
+function play(on){playing=on;$('play').textContent=on?'Pause':'Play';awake()}
+$('play').onclick=()=>{if(moving){play(!playing);return}
+  if(!playing&&time>=plan().total-.05){play(true);if($('next').checked&&projects.length>1&&cur===projects[projects.length-1])moveTo(projects[0]);else time=0}else play(!playing)};
+/* ---------- show mode: play on, loop, fill the window ---------- */
+function ended(){const i=projects.indexOf(cur),again=$('loop').checked;
+  if($('next').checked&&projects.length>1&&(i<projects.length-1||again))moveTo(projects[(i+1)%projects.length]);
+  else if(again)moveTo(cur);else play(false)}
+async function moveTo(p){ // fade out, change design, fade in
+  if(moving)return;moving=true;stage.classList.add('swap');await new Promise(r=>setTimeout(r,380));
+  try{if(p===cur){time=0;dirty=true}else if(projects.includes(p))await open(p)}catch(e){play(false);say('That design could not be shown.')}
+  moving=false;stage.classList.remove('swap')}
+async function warm(){ // get the other designs ready while this one plays, so there is no wait between them
+  if(warming)return;warming=true;
+  try{for(;;){const i=projects.indexOf(cur),p=[...projects.slice(i+1),...projects.slice(0,Math.max(0,i))].find(x=>!x.sliced&&!x.bad);if(!p||busy||slicing)break;
+    const want=$('detail').value,src=[p.parts,p.stl],same=()=>!busy&&!slicing&&projects.includes(p)&&$('detail').value===want&&p.parts===src[0]&&p.stl===src[1];
+    try{if(!p.solid){const f=await solidOf(p);if(!same())break;if(!p.solid)Object.assign(p,f)}
+      const solid=p.solid,c=await slice(solid,+want,()=>{},same,7);if(!c||!same())break;if(p.solid===solid&&!p.sliced)p.sliced=c}catch(e){p.bad=true}
+    list()}}finally{warming=false}}
+let wake=null;
+async function awake(){const on=playing&&($('loop').checked||$('next').checked||isFull())&&!document.hidden; // stop the screen sleeping during a show
+  try{if(on&&!wake){const w=wake=await navigator.wakeLock.request('screen');w.addEventListener('release',()=>{if(wake===w)wake=null});if(!playing){w.release();wake=null}}else if(!on&&wake){wake.release();wake=null}}catch(e){wake=null}}
+document.addEventListener('visibilitychange',awake);
+let idleT=0;const stir=()=>{const b=$('player').classList;b.remove('idle');clearTimeout(idleT);if(isFull())idleT=setTimeout(()=>{if(playing&&!$('ctrls').querySelector(':focus-visible'))b.add('idle');else stir()},2500)};
+for(const e of ['pointermove','pointerdown','keydown'])addEventListener(e,stir);
+function fillWindow(on){$('player').classList.toggle('full',on);document.body.style.overflow=on?'hidden':'';$('fill').textContent=on?'Exit':'Fill the window';$('fs').hidden=!on||!document.fullscreenEnabled;
+  if(on){stage.style.aspectRatio=stage.style.width='';if(!playing&&!busy)$('play').onclick()}else if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+  layout();stir();awake()}
+$('fill').onclick=()=>fillWindow(!isFull());
+$('fs').onclick=()=>{(document.fullscreenElement?document.exitFullscreen():$('player').requestFullscreen()).catch(()=>{$('fs').textContent='Press F11 instead'})};
+document.addEventListener('fullscreenchange',()=>{$('fs').textContent=document.fullscreenElement?'Leave full screen':'Full screen'});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&isFull()&&!document.fullscreenElement)fillWindow(false);
+  else if(e.key===' '&&isFull()&&!e.target.closest('button,input,select')){e.preventDefault();$('play').onclick()}});
 $('scrub').oninput=e=>{play(false);time=e.target.value/1000*plan().total;dirty=true};
 {const pt=new Map();let gap=0;
   cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);pt.set(e.pointerId,[e.clientX,e.clientY]);gap=0};
@@ -574,10 +615,10 @@ function pan(dx,dy){if($('auto').checked)return;const u=2*camera.position.distan
 function zoomTo(z){if($('auto').checked)return;view.zoom=Math.min(4,Math.max(.4,z));labels();dirty=true;keep()}
 
 /* ---------- settings ---------- */
-const SET=['auto','raw','per','cap','dBuild','dFade','dSlice','dPrint','dHold','style','printCol','detail','speed','rotate','carry','res','quality','fil','bgMode','bgc','blur','bed','noz','showTitle','showStep'];
+const SET=['next','loop','auto','pull','raw','per','cap','dBuild','dFade','dSlice','dPrint','dHold','style','printCol','detail','speed','rotate','carry','res','quality','fil','bgMode','bgc','blur','bed','noz','showTitle','showStep'];
 const val=e=>e.type==='checkbox'?e.checked:e.value;
-function labels(){for(const id of SET){const e=$(id),o=e.type==='range'&&e.nextElementSibling;if(o)o.textContent=id==='speed'?e.value+'°/s':id==='blur'?e.value+'%':e.value+' s'}
-  $('zoom').disabled=busy||$('auto').checked;$('dragHint').textContent=$('auto').checked?'Drag to turn. The camera zooms by itself to keep the whole model in shot.':'Drag to turn, shift-drag or two fingers to move, slider or pinch to zoom.';
+function labels(){for(const id of SET){const e=$(id),o=e.type==='range'&&e.nextElementSibling;if(o)o.textContent=id==='speed'?e.value+'°/s':id==='blur'||id==='pull'?e.value+'%':e.value+' s'}
+  $('zoomRow').hidden=$('auto').checked;$('pullRow').hidden=!$('auto').checked;$('dragHint').textContent=$('auto').checked?'Drag to turn. The camera pulls back slowly during the build, then holds the whole model in shot.':'Drag to turn, shift-drag or two fingers to move, slider or pinch to zoom.';
   $('zoom').value=view.zoom;$('zoom').nextElementSibling.textContent=view.zoom.toFixed(2)+'×';$('speed').disabled=busy||!$('rotate').checked;$('carryBox').hidden=!$('rotate').checked||projects.length<2;$('viewAll').hidden=projects.length<2||linked();$('viewHint').textContent=linked()?'All designs share one view, and each video starts at the angle where the last one ended.':'Each design keeps its own view.';$('shuffle').hidden=$('style').value!=='random';
   const raw=$('raw').checked;$('perRow').hidden=$('capRow').hidden=$('rawHint').hidden=!raw;$('buildRow').hidden=raw;
   if(raw){const n=cur?cur.parts.length:0,w=n*$('per').value,d=buildTime(n);$('rawHint').textContent=n?n+' shapes, '+d.toFixed(1)+' s build'+(w>d+.01?'. Sped up to '+(d/n).toFixed(2)+' s each to fit the longest build.':'.'):'No separate shapes in this design.'}
@@ -607,7 +648,7 @@ const lens=new THREE.ShaderMaterial({depthTest:false,depthWrite:false,uniforms:{
 const lensScene=new THREE.Scene(),lensCam=new THREE.Camera();{const q=new THREE.Mesh(new THREE.PlaneGeometry(2,2),lens);q.frustumCulled=false;lensScene.add(q)}
 function bg(W=cv.width,H=cv.height){
   const img=$('bgMode').value==='image';$('swatches').hidden=img;$('bgImage').hidden=!img;$('bgBtn').textContent=bgTex?'Change the image':'Choose an image';
-  document.querySelectorAll('#swatches button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===$('bgc').value));
+  stage.style.background=$('bgc').value;document.querySelectorAll('#swatches button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===$('bgc').value));
   if(!img||!bgTex){scene.background=new THREE.Color($('bgc').value);return}
   const now=[bgTex.uuid,W,H,$('blur').value].join();if(now!==bgNow){bgNow=now;const h=$('blur').value>25?.5:1;W=Math.round(W*h);H=Math.round(H*h); // soft pictures don't need full size
     if(!bgOut||bgOut.width!==W||bgOut.height!==H){if(bgOut)bgOut.dispose();bgOut=new THREE.WebGLRenderTarget(W,H,{depthBuffer:false})}
@@ -626,8 +667,8 @@ async function setPicture(src,save){ // src: a File, or a saved data URL
   bg();dirty=true}
 $('bgPick').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)setPicture(f,true)};
 for(const id of SET)$(id).addEventListener('input',()=>{if(id==='rotate'||id==='carry')useView();labels();dirty=true;keep();
-  if(id==='fil'){paintSolid();paintPrint()}if(id==='printCol')paintPrint();if(id==='bgc'||id==='bgMode'||id==='blur')bg();if(id==='res')layout();
-  if(id==='detail'){for(const p of projects)p.sliced=null;if(cur)stagePrint(cur,++token)}});
+  if(id==='fil'){paintSolid();paintPrint()}if(id==='printCol')paintPrint();if(id==='next'||id==='loop')awake();if(id==='bgc'||id==='bgMode'||id==='blur')bg();if(id==='res')layout();
+  if(id==='detail'){for(const p of projects){p.sliced=null;p.bad=false}if(cur)stagePrint(cur,++token)}});
 
 /* ---------- designs ---------- */
 const stem=n=>n.replace(/\.[^.]+$/,'').replace(/^\s*copy[\s_-]+of[\s_-]+/i,'').replace(/\s*\(\d+\)$/,'').replace(/[\s_-]+(obj|stl|ungrouped|grouped)$/i,'').trim();
@@ -652,7 +693,7 @@ async function addFiles(files){
     }catch(e){bad.push(f.name)}}
   const loose=Object.values(mtls),touched=new Set(),made=[];
   const find=name=>projects.find(p=>!p.sample&&p.key===norm(name));
-  const get=name=>{let p=find(name);if(!p){p={key:norm(name),title:pretty(name),parts:[],stl:null};made.push(p);projects.push(p)}touched.add(p);p.solid=p.sliced=null;return p};
+  const get=name=>{let p=find(name);if(!p){p={key:norm(name),title:pretty(name),parts:[],stl:null};made.push(p);projects.push(p)}touched.add(p);p.solid=p.sliced=null;p.bad=false;return p};
   const solo=objs.length===1&&stls.length===1; // one of each: a pair, whatever they are called
   for(const o of objs){try{const parts=parseOBJ(o.txt,parseMTL(o.mtl||mtls[norm(o.name)]||(loose.length===1?loose[0]:'')));if(!parts.length)throw 0;get(o.name).parts=parts}catch(e){bad.push(o.name)}}
   for(const s of stls){try{const t=parseSTL(s.buf);get(solo&&objs.length?objs[0].name:s.name).stl=t}catch(e){bad.push(s.name)}}
@@ -667,12 +708,13 @@ function list(){$('list').replaceChildren(...projects.map(p=>{const li=document.
     li.append(b,x);return li}));
   $('saveAll').textContent=projects.length>1?'Save all '+projects.length+' videos':'Save all videos';$('saveAll').disabled=busy||projects.length<2;
   $('fix').hidden=!(cur&&cur.stl&&cur.parts.length)}
+async function solidOf(p){const o=join(p.parts.map(q=>q.tri));if(!p.stl||!p.parts.length)return {solid:p.stl||o};
+  const r=await lineUp(p.stl,o);return {solid:r.tri,hit:r.hit,note:r.hit<.6?'Check the line-up':''}}
 async function open(p,note=''){ // line up, show, then slice in the background
   const me=++token;cur=p;useView();labels();$('title').value=p.title;list();
   if(!p.solid){
-    if(p.stl&&p.parts.length){say('Lining up the STL with the shapes…');await yieldTask();
-      const r=await lineUp(p.stl,join(p.parts.map(q=>q.tri)));p.solid=r.tri;p.hit=r.hit;p.note=r.hit<.6?'Check the line-up':''}
-    else p.solid=p.stl||join(p.parts.map(q=>q.tri))}
+    if(p.stl&&p.parts.length){say('Lining up the STL with the shapes…');await yieldTask()}
+    const f=await solidOf(p);if(!p.solid)Object.assign(p,f)}
   if(me!==token)return false;
   makeModel(p);time=0;labels();list();dirty=true;
   return stagePrint(p,me,note)
@@ -684,7 +726,7 @@ async function stagePrint(p,me,note=''){
     if(!r||me!==token)return false;slicing=false;p.sliced=r}
   slicing=false;if(p.sliced.type.length)makePrint(p.sliced);dirty=true;
   if(!busy)say([note,p.stl&&p.parts.length?(p.hit<.6?'The STL may not match these shapes. Check the fade, and use the line-up buttons below if it looks wrong.':'Lined up and sliced into '+p.sliced.n+' preview layers.'):'Sliced into '+p.sliced.n+' preview layers.'+(p.stl?'':' No STL, so any cut-out holes will be missing.')].filter(Boolean).join(' '));
-  return true}
+  warm();return true}
 $('title').oninput=e=>{if(cur){cur.title=e.target.value;list();dirty=true}};
 document.querySelectorAll('[data-ax]').forEach(b=>b.onclick=()=>{if(!cur||busy||!cur.solid)return;const ax=b.dataset.ax;
   if(ax==='auto'){cur.solid=cur.sliced=null;open(cur);return}
@@ -720,7 +762,7 @@ async function deliver(name,blob,dir){
   if(dl){await dl.save({filename:name,data:blob});return}
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)}
 async function saveSet(set){
-  if(busy||!cur)return;let dir=null;
+  if(busy||moving||!cur)return;if(isFull())fillWindow(false);let dir=null;
   if(set.length>1&&window.showDirectoryPicker)try{dir=await showDirectoryPicker({mode:'readwrite'})}catch(e){if(e.name==='AbortError')return}
   busy=true;cancel=false;play(false);used.clear();const back=cur,done=[],miss=[];
   const ctl=[...document.querySelectorAll('button,select,input')].filter(e=>e.id!=='stop'&&!e.disabled);ctl.forEach(e=>e.disabled=true);$('stop').hidden=false;list();
@@ -732,7 +774,7 @@ async function saveSet(set){
     catch(e){miss.push((p.title||'Untitled')+' ('+(e&&(e.code==='declined'?'save cancelled':e.message)||e)+')')}}
   try{lock&&lock.release()}catch(e){}
   busy=false;$('stop').hidden=true;ctl.forEach(e=>e.disabled=false);labels();fit();
-  if(cur!==back)await open(back);else{list();dirty=true}
+  if(cur!==back)await open(back);else{list();dirty=true;warm()}
   say([done.length?'Saved '+done.length+(done.length===1?' video.':' videos.'):'',cancel?'Stopped.':'',miss.length?'Not saved: '+miss.join('; ')+'.':''].filter(Boolean).join(' '))}
 $('save').onclick=()=>saveSet([cur]);$('saveAll').onclick=()=>saveSet([...projects]);$('stop').onclick=()=>{cancel=true;say('Stopping…')};
 
@@ -752,7 +794,7 @@ window.highlightMaker={extent(){ // how much of the frame the visible model cove
   const b=[9,9,-9,-9],v=new V3();camera.updateMatrixWorld();const {seg}=plan(),i=seg.filter(x=>x.d>0&&time>=x.a).pop().i,pts=[];
   if(i<2)for(const p of M.parts){if(!p.mesh.visible)continue;p.mesh.updateMatrixWorld();if(p.mat.opacity<1&&i===0||placedFar(p))continue;const a=p.mesh.geometry.attributes.position;for(let j=0;j<a.count;j++)pts.push(new V3().fromBufferAttribute(a,j).applyMatrix4(p.mesh.matrixWorld))}
   else{const S=M.print.s,n=M.print.mesh.count;for(let j=0;j<n;j+=3)if(S.type[j]!==4){const L=S.layerEnd.findIndex(e=>e>j);pts.push(new V3(S.seg[j*4],S.seg[j*4+1],S.z0+(L+1)*S.lh))}}
-  for(const q of pts){v.copy(q).project(camera);b[0]=Math.min(b[0],v.x);b[1]=Math.min(b[1],v.y);b[2]=Math.max(b[2],v.x);b[3]=Math.max(b[3],v.y)}return pts.length?b.map(x=>+x.toFixed(3)):null},seek:s=>{play(false);time=s;draw()},plan,get cur(){return cur},get angle(){return Math.atan2(camera.position.y-M.mid.y,camera.position.x-M.mid.x)*180/Math.PI},get busy(){return busy||slicing},addFiles,halt:()=>play(false)};
+  for(const q of pts){v.copy(q).project(camera);b[0]=Math.min(b[0],v.x);b[1]=Math.min(b[1],v.y);b[2]=Math.max(b[2],v.x);b[3]=Math.max(b[3],v.y)}return pts.length?b.map(x=>+x.toFixed(3)):null},seek:s=>{play(false);time=s;draw()},plan,get cur(){return cur},cam:()=>camera.position.toArray(),get state(){return {title:cur&&cur.title,time,playing,moving,ready:projects.filter(x=>x.sliced).length,geo:renderer.info.memory.geometries,full:isFull(),w:cv.width,h:cv.height}},get angle(){return Math.atan2(camera.position.y-M.mid.y,camera.position.x-M.mid.x)*180/Math.PI},get busy(){return busy||slicing},addFiles,halt:()=>play(false)};
 }
 </script>
 </body>
