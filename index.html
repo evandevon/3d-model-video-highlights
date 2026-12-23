@@ -124,6 +124,7 @@ header p{margin:0;color:var(--soft);max-width:70ch}
       <input type="text" id="title" maxlength="60" autocomplete="off">
       <button class="go" id="save">Save this video</button>
       <button id="saveAll">Save all videos</button>
+      <button id="toCerts">Make certificates</button>
       <button id="stop" hidden>Stop</button>
     </section>
   </aside>
@@ -189,6 +190,40 @@ header p{margin:0;color:var(--soft);max-width:70ch}
     </div>
   </section>
 </div>
+
+<style>
+#certs{padding:22px 0;border-top:1px solid var(--line)}
+.cert{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:26px;align-items:start}
+.cert .paper{position:sticky;top:12px}
+#certPic{width:100%;display:block;background:#fff;border:1px solid var(--line);border-radius:6px;aspect-ratio:297/210}
+.field{display:grid;gap:4px}.field input,.names input{width:100%}
+.names{width:100%;border-collapse:collapse}.names th{text-align:left;font-size:14px;color:var(--soft);font-weight:600;padding:4px 0}.names td{padding:3px 8px 3px 0}.names td:last-child{padding-right:0}
+.rows{max-height:330px;overflow:auto}
+.btns{display:flex;flex-wrap:wrap;gap:10px}
+@media(max-width:900px){.cert{grid-template-columns:minmax(0,1fr)}.cert .paper{position:static;order:-1}}
+</style>
+<section id="certs" hidden>
+  <h2>Certificates</h2>
+  <div class="cert">
+    <div class="stack">
+      <div class="rows"><table class="names"><thead><tr><th>Child</th><th>What they made</th></tr></thead><tbody id="cRows"></tbody></table></div>
+      <label class="field">Workshop name <input type="text" id="cName" maxlength="60" value="3D design workshop" autocomplete="off"></label>
+      <label class="field">What they did <input type="text" id="cText" maxlength="170" value="You turned your own idea into a real 3D model, using shapes, measuring and problem solving." autocomplete="off"></label>
+      <label class="field">Teacher's name <input type="text" id="cSign" maxlength="50" autocomplete="off"></label>
+      <label class="field">Date <input type="text" id="cDate" maxlength="40" autocomplete="off"></label>
+      <div class="checks">
+        <label><input type="checkbox" id="cInk"> Save ink (white background)</label>
+        <span class="file"><button type="button" tabindex="-1" id="logoBtn">Add a logo</button><input type="file" id="logoPick" accept="image/*" aria-label="Add a logo"></span>
+        <button id="logoRm" hidden>Remove logo</button>
+      </div>
+    </div>
+    <div class="paper stack">
+      <canvas id="certPic" width="1300" height="919" role="img" aria-label="Certificate preview"></canvas>
+      <div class="btns"><button class="go" id="certAll">Save all certificates</button><button id="certOne">Save this one</button></div>
+      <p class="hint" style="margin:0" id="certSay" aria-live="polite">One PDF with an A4 landscape page for each child. Open it and print.</p>
+    </div>
+  </div>
+</section>
 
 <style>
 details{border-top:1px solid var(--line);padding:14px 0}
@@ -503,11 +538,12 @@ function sampleShots(){ // the points each moment of the build adds to the pictu
     steps.push(o);for(const x of o)all.push(x)}
   const f=steps.find(o=>o.length),start=new V3();if(f){const b=bounds(f);start.set(...b.mid)}
   return shots={steps,all,start,d}}
+let still=false;
 const ONE=new V3(1,1,1),_r=new V3,_u=new V3,_f=new V3;
 function autoPose(s,th){
-  const {steps,all,start,d}=sampleShots(),spin=$('rotate').checked&&+$('speed').value!==0;
+  const {steps,all,start,d}=still?{steps:[],all:M.ends.flatMap(v=>[v.x,v.y,v.z]),d:0}:sampleShots(),spin=!still&&$('rotate').checked&&+$('speed').value!==0;
   _f.set(-Math.sin(view.ph)*Math.cos(th),-Math.sin(view.ph)*Math.sin(th),-Math.cos(view.ph));_r.crossVectors(_f,Z).normalize();_u.crossVectors(_r,_f);
-  const tv=Math.tan(camera.fov*Math.PI/360),thz=tv*camera.aspect,text=($('showTitle').checked&&cur&&cur.title.trim())||$('showStep').checked;
+  const tv=Math.tan(camera.fov*Math.PI/360),thz=tv*camera.aspect,text=!still&&(($('showTitle').checked&&cur&&cur.title.trim())||$('showStep').checked);
   const ax=thz*.9,top=tv*.9,bot=tv*(text?1-2*.175*Math.min(1,camera.aspect):.9); // the title keeps its own strip
   const none=()=>[-1e30,-1e30,-1e30,-1e30],see=(h,X,Y,Q)=>{const x=X*_r.x+Y*_r.y+Q*_r.z,y=X*_u.x+Y*_u.y+Q*_u.z,z=X*_f.x+Y*_f.y+Q*_f.z;
     h[0]=Math.max(h[0],x-ax*z);h[1]=Math.max(h[1],-x-ax*z);h[2]=Math.max(h[2],y-top*z);h[3]=Math.max(h[3],-y-bot*z)};
@@ -610,12 +646,12 @@ $('scrub').oninput=e=>{play(false);time=e.target.value/1000*plan().total;dirty=t
     if(pt.size===2){const [a,b]=[...pt.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(gap)zoomTo(view.zoom*d/gap);gap=d}};
   cv.oncontextmenu=e=>e.preventDefault();
   cv.onkeydown=e=>{const d={ArrowLeft:[-.1,0],ArrowRight:[.1,0],ArrowUp:[0,-.08],ArrowDown:[0,.08]}[e.key];if(d&&!busy){e.preventDefault();orbit(...d)}}}
-function orbit(a,b){view.th+=a;view.ph=Math.min(1.55,Math.max(.15,view.ph+b));dirty=true;keep()}
+function orbit(a,b){certSoon();view.th+=a;view.ph=Math.min(1.55,Math.max(.15,view.ph+b));dirty=true;keep()}
 function pan(dx,dy){if($('auto').checked)return;const u=2*camera.position.distanceTo(M.mid)*Math.tan(camera.fov*Math.PI/360)/stage.clientHeight/M.rad;view.x=Math.max(-2,Math.min(2,view.x+dx*u));view.y=Math.max(-2,Math.min(2,view.y-dy*u));dirty=true;keep()}
 function zoomTo(z){if($('auto').checked)return;view.zoom=Math.min(4,Math.max(.4,z));labels();dirty=true;keep()}
 
 /* ---------- settings ---------- */
-const SET=['next','loop','auto','pull','raw','per','cap','dBuild','dFade','dSlice','dPrint','dHold','style','printCol','detail','speed','rotate','carry','res','quality','fil','bgMode','bgc','blur','bed','noz','showTitle','showStep'];
+const SET=['cName','cText','cSign','cInk','next','loop','auto','pull','raw','per','cap','dBuild','dFade','dSlice','dPrint','dHold','style','printCol','detail','speed','rotate','carry','res','quality','fil','bgMode','bgc','blur','bed','noz','showTitle','showStep'];
 const val=e=>e.type==='checkbox'?e.checked:e.value;
 function labels(){for(const id of SET){const e=$(id),o=e.type==='range'&&e.nextElementSibling;if(o)o.textContent=id==='speed'?e.value+'°/s':id==='blur'||id==='pull'?e.value+'%':e.value+' s'}
   $('zoomRow').hidden=$('auto').checked;$('pullRow').hidden=!$('auto').checked;$('dragHint').textContent=$('auto').checked?'Drag to turn. The camera pulls back slowly during the build, then holds the whole model in shot.':'Drag to turn, shift-drag or two fingers to move, slider or pinch to zoom.';
@@ -667,13 +703,14 @@ async function setPicture(src,save){ // src: a File, or a saved data URL
   bg();dirty=true}
 $('bgPick').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)setPicture(f,true)};
 for(const id of SET)$(id).addEventListener('input',()=>{if(id==='rotate'||id==='carry')useView();labels();dirty=true;keep();
-  if(id==='fil'){paintSolid();paintPrint()}if(id==='printCol')paintPrint();if(id==='next'||id==='loop')awake();if(id==='bgc'||id==='bgMode'||id==='blur')bg();if(id==='res')layout();
+  if(id==='fil'){paintSolid();paintPrint()}if(id==='printCol')paintPrint();if(id==='next'||id==='loop')awake();certSoon();if(id==='bgc'||id==='bgMode'||id==='blur')bg();if(id==='res')layout();
   if(id==='detail'){for(const p of projects){p.sliced=null;p.bad=false}if(cur)stagePrint(cur,++token)}});
 
 /* ---------- designs ---------- */
 const stem=n=>n.replace(/\.[^.]+$/,'').replace(/^\s*copy[\s_-]+of[\s_-]+/i,'').replace(/\s*\(\d+\)$/,'').replace(/[\s_-]+(obj|stl|ungrouped|grouped)$/i,'').trim();
 const norm=n=>stem(n).toLowerCase().replace(/[\s_-]+/g,' ');
-const pretty=n=>{const t=stem(n).replace(/[\s_-]+/g,' ').trim();return t.charAt(0).toUpperCase()+t.slice(1)};
+const pretty=n=>{const q=stem(n),t=q.replace(/\s/.test(q)?/[\s_]+/g:/[\s_-]+/g,' ').trim(); // "Matilda-Rose nametag" keeps its hyphen, "Mia-castle" doesn't need one
+  return t.charAt(0).toUpperCase()+t.slice(1)};
 async function addFiles(files){
   if(busy||!files.length)return;
   const pic=files.find(f=>/^image\//.test(f.type));if(pic){await setPicture(pic,true);files=files.filter(f=>!/^image\//.test(f.type));if(!files.length)return}
@@ -706,6 +743,7 @@ function list(){$('list').replaceChildren(...projects.map(p=>{const li=document.
     li.className=p===cur?'on':'';b.className='pickit';b.append(p.title||'Untitled',s);s.textContent=(p.sample?'Example. ':'')+kind(p);b.onclick=()=>open(p);b.disabled=x.disabled=busy;if(p===cur)b.setAttribute('aria-current','true');
     x.className='rm';x.textContent='Remove';x.setAttribute('aria-label','Remove '+p.title);x.onclick=()=>{projects.splice(projects.indexOf(p),1);if(p===cur&&projects.length)open(projects[0]);else if(projects.length){useView();labels();list();dirty=true}else{projects.push(...samples());if(projects.length)open(projects[0]);else list()}};
     li.append(b,x);return li}));
+  certRows();
   $('saveAll').textContent=projects.length>1?'Save all '+projects.length+' videos':'Save all videos';$('saveAll').disabled=busy||projects.length<2;
   $('fix').hidden=!(cur&&cur.stl&&cur.parts.length)}
 async function solidOf(p){const o=join(p.parts.map(q=>q.tri));if(!p.stl||!p.parts.length)return {solid:p.stl||o};
@@ -726,7 +764,7 @@ async function stagePrint(p,me,note=''){
     if(!r||me!==token)return false;slicing=false;p.sliced=r}
   slicing=false;if(p.sliced.type.length)makePrint(p.sliced);dirty=true;
   if(!busy)say([note,p.stl&&p.parts.length?(p.hit<.6?'The STL may not match these shapes. Check the fade, and use the line-up buttons below if it looks wrong.':'Lined up and sliced into '+p.sliced.n+' preview layers.'):'Sliced into '+p.sliced.n+' preview layers.'+(p.stl?'':' No STL, so any cut-out holes will be missing.')].filter(Boolean).join(' '));
-  warm();return true}
+  certSoon();warm();return true}
 $('title').oninput=e=>{if(cur){cur.title=e.target.value;list();dirty=true}};
 document.querySelectorAll('[data-ax]').forEach(b=>b.onclick=()=>{if(!cur||busy||!cur.solid)return;const ax=b.dataset.ax;
   if(ax==='auto'){cur.solid=cur.sliced=null;open(cur);return}
@@ -777,6 +815,108 @@ async function saveSet(set){
   if(cur!==back)await open(back);else{list();dirty=true;warm()}
   say([done.length?'Saved '+done.length+(done.length===1?' video.':' videos.'):'',cancel?'Stopped.':'',miss.length?'Not saved: '+miss.join('; ')+'.':''].filter(Boolean).join(' '))}
 $('save').onclick=()=>saveSet([cur]);$('saveAll').onclick=()=>saveSet([...projects]);$('stop').onclick=()=>{cancel=true;say('Stopping…')};
+
+/* ---------- certificates ----------
+   Four pictures of each model are taken with the same 3D stage, laid out on a canvas, and saved as one PDF. */
+const cap1=s=>s.charAt(0).toUpperCase()+s.slice(1);
+const childOf=p=>p.child??(p.title.trim().split(/\s+/)[0]||''),madeOf=p=>p.made??(cap1(p.title.trim().split(/\s+/).slice(1).join(' '))||'An original 3D model');
+$('cDate').value=new Date().toLocaleDateString('en-AU',{day:'numeric',month:'long',year:'numeric'});
+let logo=null,certKey='',certWait=0;
+async function trueColours(){ // paint the finished solid, cut-outs and all, with the colours of the shapes it came from
+  if(M.hero)return M.hero;const m=M,parts=cur.parts,g=new THREE.BufferGeometry(),pos=m.solid.geometry.attributes.position,a=pos.array,n=a.length/9,col=new Float32Array(a.length),fil=new THREE.Color($('fil').value),bb=parts.map(q=>bounds(q.tri)),mid=new Float32Array(3);
+  let tick=performance.now(),near=0;
+  for(let i=0;i<n;i++){let c=fil;
+    if(parts.length){for(let k=0;k<3;k++)mid[k]=(a[i*9+k]+a[i*9+3+k]+a[i*9+6+k])/3;let best=1e30;
+      for(let t=0;t<parts.length&&best>1e-8;t++){const j=(near+t)%parts.length;let d=0;for(let k=0;k<3;k++)d+=Math.max(bb[j].lo[k]-mid[k],0,mid[k]-bb[j].hi[k])**2;if(d>=best)continue;
+        const e=dist2(mid,0,parts[j].tri,best);if(e<best){best=e;c=parts[j].col;if(e<=1e-8)near=j}}}
+    for(let k=0;k<3;k++)c.toArray(col,i*9+k*3);
+    if(performance.now()-tick>25){await yieldTask();tick=performance.now();if(m!==M)return null}}
+  g.setAttribute('position',new THREE.BufferAttribute(a.slice(),3));g.setAttribute('normal',new THREE.BufferAttribute(m.solid.geometry.attributes.normal.array.slice(),3));g.setAttribute('color',new THREE.BufferAttribute(col,3));
+  const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.55,metalness:.05,flatShading:true,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}));
+  mesh.add(new THREE.LineSegments(m.solid.children[0].geometry.clone(),new THREE.LineBasicMaterial({color:0,transparent:true,opacity:.28})));mesh.visible=false;m.root.add(mesh);return m.hero=mesh}
+function snap(kind,W,H){
+  const o=document.createElement('canvas'),P=M.print;o.width=W;o.height=H;
+  renderer.setPixelRatio(1);renderer.setSize(W,H,false);camera.aspect=W/H;camera.updateProjectionMatrix();bg(W,H);if($('cInk').checked)scene.background=new THREE.Color('#fff');
+  // flat things such as nametags are photographed from the front and above, unless the view was changed by hand
+  const d=bounds(cur.solid).dim,flat=d[2]<Math.max(d[0],d[1])*.22&&view.th===HOME.th&&view.ph===HOME.ph,keepV=view;
+  if(flat)view={...view,ph:.42};still=true;autoPose(0,flat?-Math.PI/2+.12:view.th+spun(before()));still=false;view=keepV;
+  M.bed.visible=M.frame.visible=M.noz.visible=M.solid.visible=false;cutPlane.constant=1e6;for(const p of M.parts)p.mesh.visible=false;if(P)P.mesh.visible=false;
+  if(kind==='shapes'){const n=M.parts.length,m=Math.max(1,Math.round(n*.55));for(const p of M.parts){const q=placePart(p,Math.min(1,m/n));p.mesh.visible=q>.999&&($('raw').checked||m>0);p.mat.transparent=false;p.mat.opacity=1;p.emat.opacity=.28}}
+  else if(kind==='solid'){M.solid.visible=true;solidMat.transparent=false;solidMat.opacity=1;solidMat.depthWrite=true;solidEdge.opacity=.25}
+  else if(kind==='print'&&P){P.mesh.visible=true;P.mesh.count=P.s.layerEnd[Math.min(P.s.n-1,Math.floor(P.s.n*.55))]}
+  else M.hero.visible=true;
+  renderer.render(scene,camera);o.getContext('2d').drawImage(cv,0,0);if(M.hero)M.hero.visible=false;return o}
+async function photos(p){ // expects p to be on stage and sliced
+  const key=[view.th,view.ph,spun(before()),$('bgMode').value,$('bgc').value,$('blur').value,bgTex&&bgTex.uuid,$('fil').value,$('printCol').value,$('cInk').checked,p.seed,$('style').value,$('raw').checked,$('detail').value].join();
+  if(p.pics&&p.pics.key===key&&p.pics.solid===p.solid)return p.pics;
+  if(!await trueColours())return null;
+  const steps=[...(p.parts.length>1?[['shapes','Shapes']]:[]),['solid','Solid model'],...(M.print?[['print','3D printing']]:[])];
+  const pics={key,solid:p.solid,hero:snap('hero',1140,940),steps:steps.map(([k,t])=>[t,snap(k,420,270)]),dim:bounds(p.solid).dim};fit();dirty=true;return p.pics=pics}
+function inks(p){ // the model's own main colours, for the border
+  const m=new Map();for(const q of p.parts){let s=0;const a=q.tri;for(let i=0;i<a.length;i+=9)s+=Math.hypot((a[i+4]-a[i+1])*(a[i+8]-a[i+2])-(a[i+5]-a[i+2])*(a[i+7]-a[i+1]),(a[i+5]-a[i+2])*(a[i+6]-a[i])-(a[i+3]-a[i])*(a[i+8]-a[i+2]),(a[i+3]-a[i])*(a[i+7]-a[i+1])-(a[i+4]-a[i+1])*(a[i+6]-a[i]));
+    const k='#'+q.col.getHexString();m.set(k,(m.get(k)||0)+s)}
+  const out=[...m].sort((a,b)=>b[1]-a[1]).map(x=>x[0]).filter(k=>{const h={};new THREE.Color(k).getHSL(h);return h.s>.25&&h.l>.12&&h.l<.85}).slice(0,3);
+  const spare=['#f5831f','#1f6f8b','#ffc21a'].filter(c=>!out.includes(c));while(out.length<3)out.push(spare.shift());return out}
+function drawCert(c,W,p,pic){
+  const u=W/297,H=Math.round(W*210/297),[c1,c2,c3]=inks(p),ink='#15202a',soft='#51606b',F='Archivo,system-ui,sans-serif';
+  const font=(w,mm)=>{c.font=w+' '+mm*u+'px '+F},box=(x,y,w,h,q)=>{c.beginPath();x*=u;y*=u;w*=u;h*=u;q*=u;c.moveTo(x+q,y);c.arcTo(x+w,y,x+w,y+h,q);c.arcTo(x+w,y+h,x,y+h,q);c.arcTo(x,y+h,x,y,q);c.arcTo(x,y,x+w,y,q);c.closePath()};
+  const fitText=(t,x,y,w,big,weight)=>{let s=big;font(weight,s);const m=c.measureText(t).width/u;if(m>w){s*=w/m;font(weight,s)}c.fillText(t,x*u,y*u);return s};
+  const wrap=(t,x,y,w,lh,max)=>{const L=[''];for(const q of t.split(/\s+/)){const n=(L[L.length-1]+' '+q).trim();if(c.measureText(n).width/u>w&&L[L.length-1])L.push(q);else L[L.length-1]=n}L.slice(0,max).forEach((l,i)=>c.fillText(l,x*u,(y+i*lh)*u));return y+Math.min(L.length,max)*lh};
+  const picIn=(im,x,y,w,h,q)=>{c.save();box(x,y,w,h,q);c.clip();c.drawImage(im,x*u,y*u,w*u,h*u);c.restore();c.lineWidth=.35*u;c.strokeStyle='#c3ced4';box(x,y,w,h,q);c.stroke()};
+  c.fillStyle='#fff';c.fillRect(0,0,W,H);c.textBaseline='alphabetic';c.textAlign='left';c.imageSmoothingQuality='high';
+  [[9,c1,2.2],[12.4,c2,1.5],[15.1,c3,1.5]].forEach(([d,k,t])=>{c.strokeStyle=k;c.lineWidth=t*u;box(d,d,297-2*d,210-2*d,Math.max(3,13-d*.45));c.stroke()}); // rings, like the walls of a print
+  const x=25,w=112;let y=31;
+  if(logo){const h=15,lw=Math.min(60,h*logo.width/logo.height),lh=lw*logo.height/logo.width;c.drawImage(logo,x*u,(23+(h-lh)/2)*u,lw*u,lh*u);y=47}
+  c.fillStyle=soft;fitText($('cName').value.trim(),x,y,w,5.4,600);
+  c.fillStyle=ink;fitText('Certificate of 3D design',x,y+10,w,9.4,800);
+  let n=y+(logo?22:28);c.fillStyle=soft;font(600,4.8);c.fillText('Awarded to',x*u,n*u);
+  c.fillStyle=ink;const s=fitText(childOf(p).trim()||' ',x-.8,n+(logo?21:25),w,logo?23:28,800);n+=logo?21:25;
+  c.fillStyle=soft;font(600,4.8);c.fillText('for the 3D design',x*u,(n+11)*u);c.fillStyle=ink;fitText(madeOf(p).trim(),x,n+20,w,8.4,800);
+  c.fillStyle=ink;font(400,4.7);let e=wrap($('cText').value.trim(),x,n+30,w,6.4,3);
+  const N=p.parts.length,D=pic.dim.map(v=>Math.round(v)||1);c.fillStyle=soft;font(600,4.3);c.fillText((N>1?'Built from '+N+' shapes.  ':'')+D[0]+' × '+D[1]+' × '+D[2]+' mm',x*u,(e+2.2)*u);
+  picIn(pic.hero,144,24,128,105.5,4);
+  pic.steps.forEach(([t,im],i)=>{const X=25+i*54;picIn(im,X,141,50,32.1,2.5);c.fillStyle=ink;font(600,4.2);c.fillText((i+1)+'. '+t,X*u,180*u)});
+  [['cSign','Teacher'],['cDate','Date']].forEach(([id,t],i)=>{const X=i?233:190,L=i?39:38;c.fillStyle=ink;c.fillRect(X*u,166*u,L*u,.4*u);if(i)fitText($(id).value.trim(),X,163.5,L,4.8,600);c.fillStyle=soft;fitText(i?t:($(id).value.trim()||t),X,171.6,L,4.2,600)});
+}
+async function certPreview(){ // refresh the small picture of the current design's certificate
+  if($('certs').hidden||busy||slicing||moving||!cur||!cur.solid||!M)return;const p=cur;
+  try{await document.fonts.load('800 40px Archivo');await document.fonts.load('400 40px Archivo');const pic=await photos(p);if(pic&&p===cur&&!busy)drawCert($('certPic').getContext('2d'),1300,p,pic)}catch(e){$('certSay').textContent='The preview could not be drawn.'}}
+const certSoon=()=>{clearTimeout(certWait);certWait=setTimeout(certPreview,250)};
+function certRows(){if($('certs').hidden)return;const key=projects.map(p=>p.title).join('|');if(key!==certKey){certKey=key;
+    $('cRows').replaceChildren(...projects.map((p,i)=>{const tr=document.createElement('tr');for(const [k,get,name] of [['child',childOf,"Child's name"],['made',madeOf,'What they made']]){const td=document.createElement('td'),e=document.createElement('input');e.type='text';e.maxLength=40;e.value=get(p);e.autocomplete='off';e.setAttribute('aria-label',name+', design '+(i+1));
+        e.oninput=()=>{p[k]=e.value;if(p===cur)certSoon()};e.onfocus=()=>{if(p!==cur&&!busy&&!moving){play(false);open(p)}};td.append(e);tr.append(td)}return tr}))}
+  $('certAll').textContent=projects.length>1?'Save all '+projects.length+' certificates':'Save the certificate';$('certOne').hidden=projects.length<2;certSoon()}
+function pdf(pages){ // a small PDF: one full-page JPEG per A4 landscape sheet
+  const enc=new TextEncoder(),out=[],at=[];let len=0;const put=b=>{if(typeof b==='string')b=enc.encode(b);out.push(b);len+=b.length},obj=(i,s)=>{at[i]=len;put(i+' 0 obj\n'+s)};
+  put('%PDF-1.4\n');obj(1,'<</Type/Catalog/Pages 2 0 R>>\nendobj\n');obj(2,'<</Type/Pages/Count '+pages.length+'/Kids['+pages.map((_,i)=>3+i*3+' 0 R').join(' ')+']>>\nendobj\n');
+  pages.forEach((g,i)=>{const n=3+i*3,s='q 841.89 0 0 595.28 0 0 cm /I Do Q';
+    obj(n,'<</Type/Page/Parent 2 0 R/MediaBox[0 0 841.89 595.28]/Resources<</XObject<</I '+(n+2)+' 0 R>>>>/Contents '+(n+1)+' 0 R>>\nendobj\n');obj(n+1,'<</Length '+s.length+'>>\nstream\n'+s+'\nendstream\nendobj\n');
+    obj(n+2,'<</Type/XObject/Subtype/Image/Width '+g.w+'/Height '+g.h+'/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length '+g.data.length+'>>\nstream\n');put(g.data);put('\nendstream\nendobj\n')});
+  const x=len,n=3+pages.length*3;put('xref\n0 '+n+'\n0000000000 65535 f \n'+at.slice(1).map(v=>String(v).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<</Size '+n+'/Root 1 0 R>>\nstartxref\n'+x+'\n%%EOF');
+  return new Blob(out,{type:'application/pdf'})}
+async function saveCerts(set){
+  if(busy||moving||!cur)return;const back=cur,pages=[],miss=[],note=t=>{$('certSay').textContent=t;say(t)};
+  busy=true;cancel=false;play(false);const ctl=[...document.querySelectorAll('button,select,input')].filter(e=>e.id!=='stop'&&!e.disabled);ctl.forEach(e=>e.disabled=true);$('stop').hidden=false;
+  try{await document.fonts.load('800 40px Archivo');await document.fonts.load('600 40px Archivo');await document.fonts.load('400 40px Archivo')}catch(e){}
+  const page=document.createElement('canvas');page.width=2600;page.height=1838;
+  for(const [i,p] of set.entries()){if(cancel)break;note('Making certificate '+(i+1)+' of '+set.length+'…');
+    try{if((cur!==p||slicing||!M.print)&&!await open(p))throw 0;const pic=await photos(p);if(!pic)throw 0;drawCert(page.getContext('2d'),2600,p,pic);
+      const b=await new Promise(r=>page.toBlob(r,'image/jpeg',.9));pages.push({w:2600,h:1838,data:new Uint8Array(await b.arrayBuffer())})}catch(e){miss.push(childOf(p)||p.title)}
+    await yieldTask()}
+  let end=cancel?'Stopped. Nothing was saved.':'';
+  if(!cancel&&pages.length)try{await deliver(set.length>1?'Certificates.pdf':(childOf(set[0]).replace(/[^\p{L}\p{N} _-]+/gu,'').trim().replace(/\s+/g,'-')||'Design')+'-certificate.pdf',pdf(pages));end='Saved '+pages.length+(pages.length===1?' certificate.':' certificates in one PDF.')+' Print it in A4 landscape.'}catch(e){end='The PDF was not saved.'}
+  if(miss.length)end+=' Could not make: '+miss.join(', ')+'.';
+  busy=false;$('stop').hidden=true;ctl.forEach(e=>e.disabled=false);labels();fit();if(cur!==back)await open(back);else{list();dirty=true;warm()}note(end)}
+$('certAll').onclick=()=>saveCerts([...projects]);$('certOne').onclick=()=>saveCerts([cur]);
+$('toCerts').onclick=()=>{$('certs').hidden=false;play(false);certRows();$('certs').scrollIntoView({block:'start'})};
+$('certs').addEventListener('input',certSoon);
+async function setLogo(src,save){const im=new Image(),url=typeof src==='string'?src:URL.createObjectURL(src);
+  try{await new Promise((ok,no)=>{im.onload=ok;im.onerror=no;im.src=url})}catch(e){$('certSay').textContent='That logo could not be opened. Try a PNG or JPG.';return}
+  const k=Math.min(1,700/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*k));c.height=Math.max(1,Math.round(im.height*k));c.getContext('2d').drawImage(im,0,0,c.width,c.height);logo=c;$('logoRm').hidden=false;$('logoBtn').textContent='Change logo';
+  if(save)try{localStorage.highlightMakerLogo=c.toDataURL('image/png')}catch(e){}certSoon()}
+$('logoPick').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)setLogo(f,true)};
+$('logoRm').onclick=()=>{logo=null;$('logoRm').hidden=true;$('logoBtn').textContent='Add a logo';try{delete localStorage.highlightMakerLogo}catch(e){}certSoon()};
+try{if(localStorage.highlightMakerLogo)setLogo(localStorage.highlightMakerLogo,false)}catch(e){}
 
 $('pick').onchange=e=>{const f=[...e.target.files];e.target.value='';addFiles(f)};
 {let n=0;const box=$('box');addEventListener('dragenter',e=>{e.preventDefault();n++;box.classList.add('over')});addEventListener('dragover',e=>e.preventDefault());

@@ -38,6 +38,16 @@ To leave it running, for example while parents arrive:
 
 Designs fade from one to the next, and the page asks the computer to stay awake while it plays.
 
+## Certificates
+
+**Make certificates** draws an A4 landscape certificate for every design and saves them as one PDF, ready to print. Each has the child's name, their model in its own colours, three build steps, the number of shapes and the size.
+
+1. Name files `Child design`, such as `Mia castle.zip`. The first word becomes the child's name and the rest is what they made. Fix any in the table.
+2. Fill in the workshop, teacher and date, and add a logo if you like. All but the names and date are remembered on that computer.
+3. Press **Save all certificates**, open the PDF and print it.
+
+Flat designs such as nametags are pictured from the front and above so the name can be read. To choose another angle, change the view before saving.
+
 ## Good to know
 
 - Use an up-to-date Chrome or Edge on a computer to save videos.
