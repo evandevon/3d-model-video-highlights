@@ -46,6 +46,8 @@ Designs fade from one to the next, and the page asks the computer to stay awake 
 2. Fill in the workshop, teacher and date, and add a logo if you like. All but the names and date are remembered on that computer.
 3. Press **Save all certificates**, open the PDF and print it.
 
+To add a QR code, put a web address in **QR code link** and choose the words under it. The same code goes on every certificate, so use a page you can keep updating, and test it with a phone before printing. Leave the link empty for no code.
+
 Flat designs such as nametags are pictured from the front and above so the name can be read. To choose another angle, change the view before saving.
 
 ## Good to know
@@ -58,4 +60,4 @@ The page opens with five example designs, which your own files replace. `example
 
 ## How it works
 
-`index.html` is the whole tool, with no build step, and `samples.js` holds the example designs. It uses [three.js](https://threejs.org/), [JSZip](https://stuk.github.io/jszip/), [Clipper](https://www.npmjs.com/package/clipper-lib) and [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) from CDNs, and the browser's own video encoder (WebCodecs). See also [obj-exploder](https://github.com/evandevon/obj-exploder).
+`index.html` is the whole tool, with no build step, and `samples.js` holds the example designs. It uses [three.js](https://threejs.org/), [JSZip](https://stuk.github.io/jszip/), [Clipper](https://www.npmjs.com/package/clipper-lib) [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) and [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) from CDNs, and the browser's own video encoder (WebCodecs). See also [obj-exploder](https://github.com/evandevon/obj-exploder).

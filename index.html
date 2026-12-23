@@ -211,6 +211,9 @@ header p{margin:0;color:var(--soft);max-width:70ch}
       <label class="field">What they did <input type="text" id="cText" maxlength="170" value="You turned your own idea into a real 3D model, using shapes, measuring and problem solving." autocomplete="off"></label>
       <label class="field">Teacher's name <input type="text" id="cSign" maxlength="50" autocomplete="off"></label>
       <label class="field">Date <input type="text" id="cDate" maxlength="40" autocomplete="off"></label>
+      <label class="field">QR code link (optional) <input type="text" id="cUrl" inputmode="url" maxlength="200" placeholder="example.com/workshops" autocomplete="off"></label>
+      <label class="field" id="qrTextBox" hidden>Words under the QR code <input type="text" id="cQr" maxlength="44" value="Scan for more to make at home" autocomplete="off"></label>
+      <p class="hint" style="margin:0" id="qrSay" aria-live="polite"></p>
       <div class="checks">
         <label><input type="checkbox" id="cInk"> Save ink (white background)</label>
         <span class="file"><button type="button" tabindex="-1" id="logoBtn">Add a logo</button><input type="file" id="logoPick" accept="image/*" aria-label="Add a logo"></span>
@@ -251,6 +254,7 @@ details ol,details ul{padding-left:22px;margin:8px 0}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.js"></script>
 <script>
 { // say what is wrong, rather than showing a blank stage
@@ -651,7 +655,7 @@ function pan(dx,dy){if($('auto').checked)return;const u=2*camera.position.distan
 function zoomTo(z){if($('auto').checked)return;view.zoom=Math.min(4,Math.max(.4,z));labels();dirty=true;keep()}
 
 /* ---------- settings ---------- */
-const SET=['cName','cText','cSign','cInk','next','loop','auto','pull','raw','per','cap','dBuild','dFade','dSlice','dPrint','dHold','style','printCol','detail','speed','rotate','carry','res','quality','fil','bgMode','bgc','blur','bed','noz','showTitle','showStep'];
+const SET=['cUrl','cQr','cName','cText','cSign','cInk','next','loop','auto','pull','raw','per','cap','dBuild','dFade','dSlice','dPrint','dHold','style','printCol','detail','speed','rotate','carry','res','quality','fil','bgMode','bgc','blur','bed','noz','showTitle','showStep'];
 const val=e=>e.type==='checkbox'?e.checked:e.value;
 function labels(){for(const id of SET){const e=$(id),o=e.type==='range'&&e.nextElementSibling;if(o)o.textContent=id==='speed'?e.value+'°/s':id==='blur'||id==='pull'?e.value+'%':e.value+' s'}
   $('zoomRow').hidden=$('auto').checked;$('pullRow').hidden=!$('auto').checked;$('dragHint').textContent=$('auto').checked?'Drag to turn. The camera pulls back slowly during the build, then holds the whole model in shot.':'Drag to turn, shift-drag or two fingers to move, slider or pinch to zoom.';
@@ -857,6 +861,11 @@ function inks(p){ // the model's own main colours, for the border
     const k='#'+q.col.getHexString();m.set(k,(m.get(k)||0)+s)}
   const out=[...m].sort((a,b)=>b[1]-a[1]).map(x=>x[0]).filter(k=>{const h={};new THREE.Color(k).getHSL(h);return h.s>.25&&h.l>.12&&h.l<.85}).slice(0,3);
   const spare=['#f5831f','#1f6f8b','#ffc21a'].filter(c=>!out.includes(c));while(out.length<3)out.push(spare.shift());return out}
+function qrLink(){ // -> {url, cells} for a usable web address, or null
+  const t=$('cUrl').value.trim(),say=m=>{$('qrSay').textContent=m};$('qrTextBox').hidden=!t;if(!t){say('');return null}
+  let u;try{u=new URL(/^[a-z][a-z0-9+.-]*:/i.test(t)&&!/^[^/]+:\d/.test(t)?t:'https://'+t);if(!/^https?:$/.test(u.protocol)||!/\.[^.]{2,}$/.test(u.hostname)||/\s/.test(t))throw 0}catch(e){say('That link is not finished, so no QR code is shown yet.');return null}
+  if(!window.qrcode){say('The QR code maker did not load. Reload the page to try again.');return null}
+  const q=qrcode(0,'M');q.addData(u.href);q.make();say('Opens '+u.href+'. Test it with your phone before printing.');return {url:u.href,n:q.getModuleCount(),on:(y,x)=>q.isDark(y,x)}}
 function drawCert(c,W,p,pic){
   const u=W/297,H=Math.round(W*210/297),[c1,c2,c3]=inks(p),ink='#15202a',soft='#51606b',F='Archivo,system-ui,sans-serif';
   const font=(w,mm)=>{c.font=w+' '+mm*u+'px '+F},box=(x,y,w,h,q)=>{c.beginPath();x*=u;y*=u;w*=u;h*=u;q*=u;c.moveTo(x+q,y);c.arcTo(x+w,y,x+w,y+h,q);c.arcTo(x+w,y+h,x,y+h,q);c.arcTo(x,y+h,x,y,q);c.arcTo(x,y,x+w,y,q);c.closePath()};
@@ -876,7 +885,12 @@ function drawCert(c,W,p,pic){
   const N=p.parts.length,D=pic.dim.map(v=>Math.round(v)||1);c.fillStyle=soft;font(600,4.3);c.fillText((N>1?'Built from '+N+' shapes.  ':'')+D[0]+' × '+D[1]+' × '+D[2]+' mm',x*u,(e+2.2)*u);
   picIn(pic.hero,144,24,128,105.5,4);
   pic.steps.forEach(([t,im],i)=>{const X=25+i*54;picIn(im,X,141,50,32.1,2.5);c.fillStyle=ink;font(600,4.2);c.fillText((i+1)+'. '+t,X*u,180*u)});
-  [['cSign','Teacher'],['cDate','Date']].forEach(([id,t],i)=>{const X=i?233:190,L=i?39:38;c.fillStyle=ink;c.fillRect(X*u,166*u,L*u,.4*u);if(i)fitText($(id).value.trim(),X,163.5,L,4.8,600);c.fillStyle=soft;fitText(i?t:($(id).value.trim()||t),X,171.6,L,4.2,600)});
+  const qr=qrLink();
+  if(qr){const S=27,X=245,Y=140,px=Math.max(1,Math.floor(S*u/qr.n)),x0=Math.round((X+S/2)*u-px*qr.n/2),y0=Math.round(Y*u);c.fillStyle='#000';
+    for(let a=0;a<qr.n;a++)for(let b=0;b<qr.n;b++)if(qr.on(a,b))c.fillRect(x0+b*px,y0+a*px,px,px); // whole pixels, so it scans cleanly
+    c.fillStyle=ink;font(600,3.7);const L=[''];for(const q of $('cQr').value.trim().split(/\s+/)){const n=(L[L.length-1]+' '+q).trim();if(c.measureText(n).width/u>33&&L[L.length-1])L.push(q);else L[L.length-1]=n}
+    c.textAlign='center';L.slice(0,2).forEach((l,i)=>c.fillText(l,(X+S/2)*u,(Y+px*qr.n/u+5.6+i*4.8)*u));c.textAlign='left'}
+  [['cSign','Teacher'],['cDate','Date']].forEach(([id,t],i)=>{const X=qr?190:i?233:190,L=qr?44:i?39:38;c.save();c.translate(0,(qr?(i?8:-9):0)*u);c.fillStyle=ink;c.fillRect(X*u,166*u,L*u,.4*u);if(i)fitText($(id).value.trim(),X,163.5,L,4.8,600);c.fillStyle=soft;fitText(i?t:($(id).value.trim()||t),X,171.6,L,4.2,600);c.restore()});
 }
 async function certPreview(){ // refresh the small picture of the current design's certificate
   if($('certs').hidden||busy||slicing||moving||!cur||!cur.solid||!M)return;const p=cur;
