@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tinkercad highlight maker</title>
-<meta name="description" content="A browser tool that turns Tinkercad exports into highlight videos. Drop in an OBJ zip and an STL of the same design: the shapes fly together, the coloured model fades into a solid one, then it is sliced and printed layer by layer, 3D printer preview style. Handles a whole class at once and saves MP4 videos.">
+<meta name="description" content="A browser tool that turns Tinkercad exports into highlight videos. Drop in an OBJ zip and an STL of the same design: basic shapes fly in and stretch into place, the coloured model fades into a solid one, then it is sliced and printed layer by layer, 3D printer preview style. Handles a whole class at once and saves MP4 videos.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -53,7 +53,7 @@ header p{margin:0;color:var(--soft);max-width:70ch}
 </style>
 <header>
   <h1>Tinkercad highlight maker</h1>
-  <p>Drop in each design's OBJ and STL. The shapes fly together at random, fade into the solid model, then print from the bottom layer up. Files stay on this device.</p>
+  <p>Drop in each design's OBJ and STL. Plain shapes fly in one at a time and stretch to fit, fade into the solid model, then print from the bottom layer up. Files stay on this device.</p>
 </header>
 <main>
 <div class="wrap">
@@ -127,7 +127,11 @@ header p{margin:0;color:var(--soft);max-width:70ch}
 <div class="sets">
   <section>
     <h2>Timing</h2>
-    <label class="row">Build <input type="range" id="dBuild" min="0" max="20" step="0.5" value="5"><output></output></label>
+    <label style="min-height:44px"><input type="checkbox" id="raw" checked> Start as basic shapes, then stretch</label>
+    <label class="row" id="perRow">Each shape <input type="range" id="per" min="0.3" max="3" step="0.1" value="1"><output></output></label>
+    <label class="row" id="capRow">Longest build <input type="range" id="cap" min="5" max="120" step="5" value="30"><output></output></label>
+    <p class="hint" id="rawHint" style="margin:0 0 6px"></p>
+    <label class="row" id="buildRow">Build <input type="range" id="dBuild" min="0" max="20" step="0.5" value="5"><output></output></label>
     <label class="row">Fade to solid <input type="range" id="dFade" min="0" max="5" step="0.5" value="1.5"><output></output></label>
     <label class="row">Slicing sweep <input type="range" id="dSlice" min="0" max="8" step="0.5" value="0"><output></output></label>
     <label class="row">Print <input type="range" id="dPrint" min="0" max="40" step="1" value="9"><output></output></label>
@@ -369,17 +373,36 @@ let M=null; // the model on stage
 const free=o=>o.traverse(x=>{if(x.geometry&&x.geometry!==bead)x.geometry.dispose();if(x.isInstancedMesh)x.dispose()});
 const geoOf=t=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(t,3));g.computeVertexNormals();return g};
 
+/* A Tinkercad shape is a plain one that has been stretched and turned. To undo that, find the shape's own
+   length, width and height directions: the tightest box around it. Scaling that box back to a cube gives the plain shape. */
+function ownAxes(a){
+  const add=(m,x,y,z,w)=>{const l=Math.hypot(x,y,z);if(l<1e-9)return;x/=l;y/=l;z/=l;if(x<-1e-6||(Math.abs(x)<=1e-6&&(y<-1e-6||(Math.abs(y)<=1e-6&&z<0)))){x=-x;y=-y;z=-z}
+    const k=Math.round(x*200)+','+Math.round(y*200)+','+Math.round(z*200),o=m.get(k);if(o)o.w+=w;else m.set(k,{v:new V3(x,y,z),w})};
+  const flat=new Map(),edge=new Map(),top=(m,n)=>[...m.values()].sort((x,y)=>y.w-x.w).slice(0,n).map(x=>x.v);
+  for(let i=0;i<a.length;i+=9){const e=[[0,3],[3,6],[6,0]].map(([s,t])=>[a[i+t]-a[i+s],a[i+t+1]-a[i+s+1],a[i+t+2]-a[i+s+2]]),[u,v]=e,n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+    add(flat,...n,Math.hypot(...n));for(const q of e)add(edge,...q,Math.hypot(...q))}
+  const box=ax=>{const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];for(let i=0;i<a.length;i+=3)for(let k=0;k<3;k++){const d=a[i]*ax[k].x+a[i+1]*ax[k].y+a[i+2]*ax[k].z;if(d<lo[k])lo[k]=d;if(d>hi[k])hi[k]=d}
+    return {ax,lo,hi,vol:hi.reduce((q,h,k)=>q*Math.max(h-lo[k],1e-4),1)}};
+  let best=box([new V3(1,0,0),new V3(0,1,0),new V3(0,0,1)]);const plain=best.vol,edges=top(edge,8);
+  for(const n of top(flat,5))for(const e of edges){const u=e.clone().addScaledVector(n,-e.dot(n));if(u.length()<.2)continue;u.normalize();const b=box([u,new V3().crossVectors(n,u),n]);if(b.vol<Math.min(best.vol*.999,plain*.97))best=b}
+  // name the axes x, y, z by whichever way each already points, so the shape turns as little as possible
+  let pick=null,score=-1;for(const o of [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]){const c=o.map(k=>best.ax[k]),q=Math.abs(c[0].x)+Math.abs(c[1].y)+Math.abs(c[2].z);if(q>score+1e-6){score=q;pick=c}}
+  const c=pick.map((v,k)=>v.clone().multiplyScalar(v.getComponent(k)<0?-1:1));
+  if(new V3().crossVectors(c[0],c[1]).dot(c[2])<0){let w=0;for(let k=1;k<3;k++)if(Math.abs(c[k].getComponent(k))<Math.abs(c[w].getComponent(w)))w=k;c[w].negate()}
+  return new THREE.Matrix4().makeBasis(...c)}
 function makeModel(p){
   if(M){scene.remove(M.root);free(M.root)}
   const root=new THREE.Group(),solidTri=p.solid,all=p.parts.length?join([...p.parts.map(q=>q.tri),solidTri]):solidTri,b=bounds(all),S=b.dim,size=Math.max(...S),mid=new V3(...b.mid);
   const solid=new THREE.Mesh(geoOf(solidTri),solidMat);solid.add(new THREE.LineSegments(new THREE.EdgesGeometry(solid.geometry,25),solidEdge));root.add(solid);
   const tol=size*.004,bb=p.parts.map(q=>bounds(q.tri)),levels=[];
   bb.map(x=>x.lo[2]).sort((a,c)=>a-c).forEach(z=>{if(!levels.length||z-levels[levels.length-1]>tol)levels.push(z)});
-  const parts=p.parts.map((q,i)=>{const c=new V3(...bb[i].mid),g=geoOf(q.tri.slice());g.translate(-c.x,-c.y,-c.z);
+  const parts=p.parts.map((q,i)=>{const own=ownAxes(q.tri),g=geoOf(q.tri.slice());g.applyMatrix4(own.clone().transpose());g.computeBoundingBox();
+    const mid0=g.boundingBox.getCenter(new V3()),dim=g.boundingBox.getSize(new V3());g.translate(-mid0.x,-mid0.y,-mid0.z);const c=mid0.applyMatrix4(own),q0=new THREE.Quaternion().setFromRotationMatrix(own);
+    const cube=size*.19,raw=new V3(cube/Math.max(dim.x,1e-3),cube/Math.max(dim.y,1e-3),cube/Math.max(dim.z,1e-3)),lift=bb[i].lo[2]+cube/2-c.z; // the plain shape stands where the real one will
     const mat=new THREE.MeshStandardMaterial({color:q.col,roughness:.55,metalness:.05,flatShading:true}),emat=new THREE.LineBasicMaterial({color:0,transparent:true,opacity:.28});
     const mesh=new THREE.Mesh(g,mat);mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(g,25),emat));root.add(mesh);
     const r=k=>{const x=Math.sin((i+1)*12.9898+k*78.233)*43758.5453;return x-Math.floor(x)},radial=c.clone().sub(mid);
-    return {mesh,mat,emat,c,radial,flat:new V3(radial.x,radial.y,0),layer:levels.findIndex(l=>Math.abs(l-bb[i].lo[2])<=tol),axis:new V3(r(1)-.5,r(2)-.5,r(3)-.5).normalize(),spin:(.6+r(4))*Math.PI}});
+    return {mesh,mat,emat,c,q0,raw,lift,radial,flat:new V3(radial.x,radial.y,0),layer:levels.findIndex(l=>Math.abs(l-bb[i].lo[2])<=tol),axis:new V3(r(1)-.5,r(2)-.5,r(3)-.5).normalize(),spin:(.6+r(4))*Math.PI}});
   parts.slice().sort((x,y)=>x.layer-y.layer||x.c.x-y.c.x||x.c.y-y.c.y).forEach((x,k)=>x.seq=parts.length>1?k/(parts.length-1):0);
   scatter(parts,p.seed||(p.seed=1+Math.floor(Math.random()*1e6)));
   // the bed, the cutting frame and the nozzle
@@ -424,7 +447,8 @@ const Z=new V3(0,0,1),STYLES={
   spiral:(p,t,S)=>[p.flat.clone().multiplyScalar(1+.7*t).applyAxisAngle(Z,t*Math.PI*.6).sub(p.flat).add(new V3(0,0,p.layer*S*.16*t)),new THREE.Quaternion().setFromAxisAngle(Z,t*Math.PI*.6)],
   tumble:(p,t,S)=>[p.radial.clone().multiplyScalar(t*.9).add(new V3(0,0,(p.layer+1)*S*.12*t)),new THREE.Quaternion().setFromAxisAngle(p.axis,p.spin*t)]};
 const STEPS=[['dBuild','Build','Building'],['dFade','Fade','Joining the shapes'],['dSlice','Slice','Slicing'],['dPrint','Print','Printing'],['dHold','Finished','Finished']];
-function plan(has=M&&M.parts.length){let t=0;const seg=STEPS.map(([id,short,long],i)=>{const d=!has&&i<2?0:+$(id).value,o={i,short,long,a:t,d};t+=d;return o});return {seg,total:Math.max(t,.1)}}
+const buildTime=n=>$('raw').checked?Math.min(+$('cap').value,n*$('per').value):+$('dBuild').value;
+function plan(has=M&&M.parts.length){let t=0;const seg=STEPS.map(([id,short,long],i)=>{const d=!has&&i<2?0:i===0?buildTime(has):+$(id).value,o={i,short,long,a:t,d};t+=d;return o});return {seg,total:Math.max(t,.1)}}
 const HOME={th:-.95,ph:1.12,zoom:1,x:0,y:0};let view={...HOME};
 // carrying on: one shared view, and each design starts turned by however long the videos before it run
 const reel={...HOME},linked=()=>$('rotate').checked&&$('carry').checked&&projects.length>1;
@@ -440,9 +464,14 @@ function showAt(s){
   const {seg,total}=plan();s=Math.min(s,total);let g=seg.filter(x=>x.d>0&&s>=x.a).pop()||seg[4];
   const k=g.d?clamp((s-g.a)/g.d):1,P=M.print,i=g.i;label=g.long;
   // shapes
-  const t=i===0?clamp((s-.15)/Math.max(.1,g.d-.55)):1,span=.8;
-  for(const p of M.parts){const q=ease(clamp((t-($('style').value==='random'?p.rseq:p.seq)*span)/(1-span))),[o,r]=STYLES[$('style').value](p,1-q,M.size);
-    p.mesh.position.copy(p.c).add(o);r?p.mesh.quaternion.copy(r):p.mesh.quaternion.identity();
+  const t=i===0?clamp((s-.15)/Math.max(.1,g.d-.55)):1,span=.8,plainStart=$('raw').checked,num=M.parts.length;
+  if(plainStart&&i===0&&num)label='Shape '+Math.min(num,Math.floor(t*num)+1)+' of '+num;
+  for(const p of M.parts){const at=$('style').value==='random'?p.rseq:p.seq,slot=clamp(t*num-Math.round(at*(num-1))), // plain shapes strictly take turns: fly in, then stretch
+      q=ease(plainStart?clamp(slot/.42):clamp((t-at*span)/(1-span))),[o,r]=STYLES[$('style').value](p,1-q,M.size);
+    p.mesh.position.copy(p.c).add(o);p.mesh.quaternion.copy(p.q0);p.mesh.scale.set(1,1,1);
+    if(plainStart&&slot<1){const w=clamp((slot-.46)/.48),pull=(a,b)=>ease(clamp((w-a)/(b-a))),kx=pull(0,.5),ky=pull(.22,.75),kz=pull(.48,1); // length, then width, then height
+      p.mesh.scale.set(p.raw.x+(1-p.raw.x)*kx,p.raw.y+(1-p.raw.y)*ky,p.raw.z+(1-p.raw.z)*kz);p.mesh.position.z+=p.lift*(1-kz);p.mesh.quaternion.identity().slerp(p.q0,ease(w))}
+    if(r)p.mesh.quaternion.premultiply(r);
     const a=i===0?clamp(q*5):i===1?1-ease(k):0;p.mesh.visible=a>.004;p.mat.transparent=a<1;p.mat.opacity=a;p.emat.opacity=.28*a}
   // solid model, under the fading shapes
   const melt=P&&i===3?1-clamp(k*g.d/.8):1;solidMat.transparent=melt<1;solidMat.opacity=melt;solidMat.depthWrite=melt===1;solidEdge.opacity=.25*melt;
@@ -492,10 +521,12 @@ function pan(dx,dy){const u=2*camera.position.distanceTo(M.mid)*Math.tan(camera.
 function zoomTo(z){view.zoom=Math.min(4,Math.max(.4,z));labels();dirty=true;keep()}
 
 /* ---------- settings ---------- */
-const SET=['dBuild','dFade','dSlice','dPrint','dHold','style','printCol','detail','speed','rotate','carry','res','quality','fil','bgMode','bgc','blur','bed','noz','showTitle','showStep'];
+const SET=['raw','per','cap','dBuild','dFade','dSlice','dPrint','dHold','style','printCol','detail','speed','rotate','carry','res','quality','fil','bgMode','bgc','blur','bed','noz','showTitle','showStep'];
 const val=e=>e.type==='checkbox'?e.checked:e.value;
 function labels(){for(const id of SET){const e=$(id),o=e.type==='range'&&e.nextElementSibling;if(o)o.textContent=id==='speed'?e.value+'°/s':id==='blur'?e.value+'%':e.value+' s'}
   $('zoom').value=view.zoom;$('zoom').nextElementSibling.textContent=view.zoom.toFixed(2)+'×';$('speed').disabled=busy||!$('rotate').checked;$('carryBox').hidden=!$('rotate').checked||projects.length<2;$('viewAll').hidden=projects.length<2||linked();$('viewHint').textContent=linked()?'All designs share one view, and each video starts at the angle where the last one ended.':'Each design keeps its own view.';$('shuffle').hidden=$('style').value!=='random';
+  const raw=$('raw').checked;$('perRow').hidden=$('capRow').hidden=$('rawHint').hidden=!raw;$('buildRow').hidden=raw;
+  if(raw){const n=cur?cur.parts.length:0,w=n*$('per').value,d=buildTime(n);$('rawHint').textContent=n?n+' shapes, '+d.toFixed(1)+' s build'+(w>d+.01?'. Sped up to '+(d/n).toFixed(2)+' s each to fit the longest build.':'.'):'No separate shapes in this design.'}
   const {seg,total}=plan();$('segs').replaceChildren(...seg.filter(x=>x.d).map(x=>{const s=document.createElement('span');s.style.width=x.d/total*100+'%';s.textContent=x.short;return s}))}
 const keep=()=>{try{localStorage.highlightMaker=JSON.stringify({...Object.fromEntries(SET.map(i=>[i,val($(i))])),view})}catch(e){}};
 try{const s=JSON.parse(localStorage.highlightMaker||'{}');for(const id of SET)if(id in s){const e=$(id);e.type==='checkbox'?e.checked=!!s[id]:e.value=s[id];if(e.tagName==='SELECT'&&e.selectedIndex<0)e.selectedIndex=0}

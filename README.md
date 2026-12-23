@@ -1,6 +1,6 @@
 # 3D model video highlights
 
-Turn Tinkercad designs into highlight videos in the browser. The shapes fly together, fade into the solid model, then print from the bottom layer to the top. Nothing to install, and models are never uploaded: they are read on your own computer.
+Turn Tinkercad designs into highlight videos in the browser. Plain shapes fly in one at a time and stretch to fit, fade into the solid model, then print from the bottom layer to the top. Nothing to install, and models are never uploaded: they are read on your own computer.
 
 **Live site:** https://evandevon.github.io/3d-model-video-highlights/
 
@@ -21,6 +21,12 @@ Turn Tinkercad designs into highlight videos in the browser. The shapes fly toge
 With **Rotate during video** and **Carry on from video to video** ticked, each video starts at the angle where the last one ended. Join the numbered files in order with hard cuts.
 
 An OBJ on its own also works, but cut-out holes will be missing. An STL on its own skips the build.
+
+## The build
+
+With **Start as basic shapes, then stretch** ticked, every shape arrives as its plain version (cube, ball, cylinder, pyramid and so on), all the same size. It stretches along its length, width and height, turns into place, and then the next shape comes in. **Each shape** sets the pace, and **Longest build** speeds up designs with lots of shapes. Untick it for overlapping, full-size arrivals.
+
+The plain shapes are worked out from the finished ones, so shapes still grouped in the OBJ arrive as one squashed or stretched piece.
 
 ## Good to know
 
